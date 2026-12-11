@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.screens.dashboard
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,23 +51,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.R
+import com.example.myapplication.ui.theme.CardBorderLight
 import com.example.myapplication.ui.theme.SaiOrange
-import java.io.File
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiPrimaryBlue
 import com.example.myapplication.ui.theme.SaiPrimaryBlueContainer
+import com.example.myapplication.ui.theme.SaiPrimaryBlueMid
 import com.example.myapplication.ui.theme.StockLowRed
 import com.example.myapplication.ui.theme.StockNormalGreen
+import com.example.myapplication.ui.theme.SubtleTextGray
 import com.example.myapplication.ui.viewmodel.DashboardViewModel
+import java.io.File
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,87 +106,102 @@ fun DashboardScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White)
-                                .padding(3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (customLogoBitmap != null) {
-                                Image(
-                                    bitmap = customLogoBitmap.asImageBitmap(),
-                                    contentDescription = "SAI INFOTECH Logo",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier.background(
+                    Brush.horizontalGradient(
+                        colors = listOf(SaiPrimaryBlue, SaiPrimaryBlueMid)
+                    )
+                )
+            ) {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .padding(3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (customLogoBitmap != null) {
+                                    Image(
+                                        bitmap = customLogoBitmap.asImageBitmap(),
+                                        contentDescription = "SAI INFOTECH Logo",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.sai_infotech_logo),
+                                        contentDescription = "SAI INFOTECH Logo",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = businessName,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            } else {
-                                Image(
-                                    painter = painterResource(id = R.drawable.sai_infotech_logo),
-                                    contentDescription = "SAI INFOTECH Logo",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
+                                Text(
+                                    text = gstin?.let { "GSTIN: $it" } ?: "Billing & Inventory Dashboard",
+                                    color = SaiOrangeContainer,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = businessName,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 19.sp
-                            )
-                            Text(
-                                text = gstin?.let { "GSTIN: $it" } ?: "Billing & Inventory Dashboard",
-                                color = SaiOrangeContainer,
-                                fontSize = 11.sp
-                            )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = { viewModel.syncWithCloud() },
+                            enabled = !cloudSyncState.isSyncing && cloudSyncState.enabled
+                        ) {
+                            if (cloudSyncState.isSyncing) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.CloudSync,
+                                    contentDescription = "Sync Neon Database",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { viewModel.syncWithCloud() },
-                        enabled = !cloudSyncState.isSyncing && cloudSyncState.enabled
-                    ) {
-                        if (cloudSyncState.isSyncing) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        } else {
+                        IconButton(onClick = onNavigateToBarcodeScanner) {
                             Icon(
-                                imageVector = Icons.Default.CloudSync,
-                                contentDescription = "Sync Neon Database",
-                                tint = Color.White
+                                imageVector = Icons.Default.QrCodeScanner,
+                                contentDescription = "Scan Barcode",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
-                    }
-                    IconButton(onClick = onNavigateToBarcodeScanner) {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = "Scan Barcode",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = Color.White
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SaiPrimaryBlue
+                        IconButton(onClick = onNavigateToSettings) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Settings",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    )
                 )
-            )
+            }
         },
         modifier = modifier
     ) { innerPadding ->
@@ -189,8 +210,8 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.background),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (metrics.lowStockCount > 0) {
                 item {
@@ -199,32 +220,43 @@ fun DashboardScreen(
                             .fillMaxWidth()
                             .clickable(onClick = onNavigateToProducts),
                         colors = CardDefaults.cardColors(containerColor = SaiOrangeContainer),
+                        border = BorderStroke(1.dp, StockLowRed.copy(alpha = 0.25f)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = StockLowRed,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(StockLowRed.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = StockLowRed,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Low Stock Alert",
                                     fontWeight = FontWeight.Bold,
                                     color = StockLowRed,
-                                    fontSize = 15.sp
+                                    fontSize = 13.5.sp
                                 )
                                 Text(
                                     text = "${metrics.lowStockCount} product(s) need restocking. Tap to view.",
-                                    color = Color.DarkGray,
-                                    fontSize = 12.sp
+                                    color = Color(0xFF475569),
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -233,18 +265,13 @@ fun DashboardScreen(
             }
 
             item {
-                Text(
-                    text = "Business Overview",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = SaiPrimaryBlue
-                )
+                SectionHeader(title = "Business Overview")
             }
 
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     MetricCard(
                         title = "Sales Today",
@@ -268,7 +295,7 @@ fun DashboardScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     MetricCard(
                         title = "Net Profit (Month)",
@@ -291,7 +318,7 @@ fun DashboardScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     MetricCard(
                         title = "To Receive",
@@ -313,19 +340,14 @@ fun DashboardScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Quick Actions",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = SaiPrimaryBlue
-                )
+                Spacer(modifier = Modifier.height(2.dp))
+                SectionHeader(title = "Quick Actions")
             }
 
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     QuickActionCard(
                         label = "New Bill",
@@ -349,7 +371,7 @@ fun DashboardScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     QuickActionCard(
                         label = "Add Product",
@@ -373,7 +395,7 @@ fun DashboardScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     QuickActionCard(
                         label = "Inventory",
@@ -398,6 +420,27 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun SectionHeader(title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(3.5.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(SaiOrange)
+        )
+        Spacer(modifier = Modifier.width(7.dp))
+        Text(
+            text = title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            color = SaiPrimaryBlue,
+            letterSpacing = 0.2.sp
+        )
+    }
+}
+
+@Composable
 private fun MetricCard(
     title: String,
     value: String,
@@ -408,44 +451,59 @@ private fun MetricCard(
 ) {
     Card(
         modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        border = BorderStroke(1.dp, CardBorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 12.sp,
-                    color = Color.Gray,
-                    fontWeight = FontWeight.Medium
-                )
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = value,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(accentColor.copy(alpha = 0.75f))
             )
+            Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 11.sp,
+                        color = SubtleTextGray,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(13.5.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = value,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -461,20 +519,21 @@ private fun QuickActionCard(
 ) {
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        border = BorderStroke(1.dp, CardBorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
                     .background(containerColor),
                 contentAlignment = Alignment.Center
             ) {
@@ -482,15 +541,17 @@ private fun QuickActionCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(18.5.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(9.dp))
             Text(
                 text = label,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

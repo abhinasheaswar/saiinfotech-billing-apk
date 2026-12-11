@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.screens.product
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +84,7 @@ import com.example.myapplication.data.entity.Product
 import com.example.myapplication.data.model.StockAdjustmentType
 import com.example.myapplication.ui.components.BulkInventoryBarcodesDialog
 import com.example.myapplication.ui.components.ProductBarcodeDialog
+import com.example.myapplication.ui.theme.CardBorderLight
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiOrangeDark
@@ -147,12 +149,14 @@ fun ProductListScreen(
                             text = "Stock & Inventory",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
+                            fontSize = 17.5.sp
                         )
                         Text(
                             text = if (cloudSyncState.isConnected) "Neon Cloud Stock Live" else "SAI INFOTECH Stock Control",
                             color = SaiOrangeContainer,
-                            fontSize = 12.sp
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -556,16 +560,17 @@ fun ProductItemCard(
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        border = BorderStroke(1.dp, CardBorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -576,7 +581,7 @@ fun ProductItemCard(
                     Text(
                         text = product.name,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        fontSize = 14.5.sp,
                         color = SaiPrimaryBlue,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis

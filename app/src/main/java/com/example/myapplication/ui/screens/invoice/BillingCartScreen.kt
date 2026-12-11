@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screens.invoice
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.entity.Product
+import com.example.myapplication.ui.theme.CardBorderLight
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiPrimaryBlue
@@ -142,12 +144,14 @@ fun BillingCartScreen(
                             text = "Billing Cart",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
+                            fontSize = 17.5.sp
                         )
                         Text(
                             text = "Pick products or scan barcode to bill fast",
                             color = SaiOrangeContainer,
-                            fontSize = 12.sp
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -175,62 +179,70 @@ fun BillingCartScreen(
         bottomBar = {
             if (cartItems.isNotEmpty()) {
                 Surface(
-                    shadowElevation = 8.dp,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, CardBorderLight),
+                    shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
                     color = Color.White
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${cartItems.size} item(s) • Qty ${formatCartQty(totalUnits)}",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 color = Color.DarkGray,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "₹${String.format(Locale.US, "%.2f", estimatedTotal)}",
-                                fontSize = 19.sp,
+                                fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SaiPrimaryBlue
+                                color = SaiPrimaryBlue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         OutlinedButton(
                             onClick = onScanBarcodeToCart,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.QrCodeScanner,
                                 contentDescription = "Scan More",
                                 tint = SaiOrange,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
 
                         Button(
                             onClick = onProceedToCreateBill,
                             colors = ButtonDefaults.buttonColors(containerColor = SaiOrange),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
                                 text = "Proceed to Bill",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -250,7 +262,7 @@ fun BillingCartScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -258,30 +270,30 @@ fun BillingCartScreen(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Search product or barcode...", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = SaiPrimaryBlue) },
+                    placeholder = { Text("Search product or barcode...", fontSize = 12.5.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = SaiPrimaryBlue, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                Icon(Icons.Default.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                             }
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(10.dp)
                 )
 
                 Button(
                     onClick = onScanBarcodeToCart,
                     colors = ButtonDefaults.buttonColors(containerColor = SaiOrange),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 15.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 13.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.QrCodeScanner,
                         contentDescription = "Scan Barcode",
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -486,25 +498,29 @@ private fun CartCatalogProductCard(
         ?: BarcodeLabelGenerator.resolveOrGenerateBarcode(product)
 
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(11.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (qtyInCart > 0.0) SaiPrimaryBlueContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
+            containerColor = if (qtyInCart > 0.0) SaiPrimaryBlueContainer.copy(alpha = 0.42f) else MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(
+            width = if (qtyInCart > 0.0) 1.2.dp else 1.dp,
+            color = if (qtyInCart > 0.0) SaiOrange.copy(alpha = 0.65f) else CardBorderLight
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 11.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = product.name,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     color = SaiPrimaryBlue,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -601,24 +617,27 @@ private fun CartLineItemCard(
 ) {
     val lineTotal = if (isGstBill) item.lineTotal() else item.taxableAmount
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(11.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, CardBorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 11.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.productName,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = SaiPrimaryBlue
+                    fontSize = 14.sp,
+                    color = SaiPrimaryBlue,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "₹${String.format(Locale.US, "%.2f", item.rate)} × ${formatCartQty(item.quantity)}" +

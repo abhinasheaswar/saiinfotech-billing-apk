@@ -1,11 +1,13 @@
 package com.example.myapplication.ui.screens.invoice
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,6 +89,7 @@ import com.example.myapplication.data.model.StateType
 import com.example.myapplication.ui.components.AddEditPrinterDialog
 import com.example.myapplication.ui.components.SelectPrinterDialog
 import com.example.myapplication.ui.components.SelectedPrinterSelectorCard
+import com.example.myapplication.ui.theme.CardBorderLight
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiPrimaryBlue
@@ -512,11 +515,14 @@ fun CreateInvoiceScreen(
                     }
 
                     if (isGstBill) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             FilterChip(
                                 selected = stateType == StateType.INTRA_STATE,
                                 onClick = { viewModel.updateDraftHeader { it.copy(stateType = StateType.INTRA_STATE) } },
-                                label = { Text("Intra-State (CGST+SGST)") },
+                                label = { Text("Intra-State (CGST+SGST)", fontSize = 12.sp, maxLines = 1) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = SaiPrimaryBlue,
                                     selectedLabelColor = Color.White
@@ -525,7 +531,7 @@ fun CreateInvoiceScreen(
                             FilterChip(
                                 selected = stateType == StateType.INTER_STATE,
                                 onClick = { viewModel.updateDraftHeader { it.copy(stateType = StateType.INTER_STATE) } },
-                                label = { Text("Inter-State (IGST)") },
+                                label = { Text("Inter-State (IGST)", fontSize = 12.sp, maxLines = 1) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = SaiPrimaryBlue,
                                     selectedLabelColor = Color.White
@@ -540,18 +546,19 @@ fun CreateInvoiceScreen(
             Card(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, CardBorderLight),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Bill Items / Cart (${draftItems.size})",
                         fontWeight = FontWeight.Bold,
                         color = SaiPrimaryBlue,
-                        fontSize = 15.sp
+                        fontSize = 14.5.sp
                     )
 
                     Row(
@@ -561,22 +568,24 @@ fun CreateInvoiceScreen(
                         Button(
                             onClick = onOpenBillingCart,
                             colors = ButtonDefaults.buttonColors(containerColor = SaiPrimaryBlue),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Cart Picker", color = Color.White, fontSize = 13.sp)
+                            Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Cart Picker", color = Color.White, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = onScanBarcodeToBill,
                             colors = ButtonDefaults.buttonColors(containerColor = SaiOrange),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Scan Barcode", color = Color.White, fontSize = 13.sp)
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Scan Barcode", color = Color.White, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
 
@@ -586,24 +595,26 @@ fun CreateInvoiceScreen(
                     ) {
                         OutlinedButton(
                             onClick = { showProductPicker = true },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp), tint = SaiPrimaryBlue)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Quick Pick", color = SaiPrimaryBlue, fontSize = 13.sp)
+                            Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(15.dp), tint = SaiPrimaryBlue)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Quick Pick", color = SaiPrimaryBlue, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = {
                                 prefillCustomItemName = ""
                                 showCustomItemDialog = true
                             },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = SaiOrange)
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp), tint = SaiOrange)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Custom Item", color = SaiPrimaryBlue, fontSize = 13.sp)
+                            Text("Custom Item", color = SaiPrimaryBlue, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
 

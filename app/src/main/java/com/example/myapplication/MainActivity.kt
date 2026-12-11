@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -45,7 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,10 +73,12 @@ import com.example.myapplication.ui.screens.quotation.QuotationListScreen
 import com.example.myapplication.ui.screens.settings.PrinterSetupScreen
 import com.example.myapplication.ui.screens.settings.SettingsScreen
 import com.example.myapplication.ui.screens.supplier.SupplierListScreen
+import com.example.myapplication.ui.theme.CardBorderLight
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiPrimaryBlue
+import com.example.myapplication.ui.theme.SubtleTextGray
 import com.example.myapplication.ui.viewmodel.AppViewModelFactory
 import com.example.myapplication.ui.viewmodel.CustomerViewModel
 import com.example.myapplication.ui.viewmodel.DashboardViewModel
@@ -348,23 +356,42 @@ fun SaiBillingApp() {
             Scaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White) {
-                        MainTab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
-                                icon = {
-                                    Icon(imageVector = tab.icon, contentDescription = tab.label)
-                                },
-                                label = { Text(tab.label, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = SaiOrange,
-                                    selectedTextColor = SaiPrimaryBlue,
-                                    indicatorColor = SaiOrangeContainer,
-                                    unselectedIconColor = Color.Gray,
-                                    unselectedTextColor = Color.Gray
+                    Column {
+                        HorizontalDivider(color = CardBorderLight, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = Color.White,
+                            tonalElevation = 0.dp
+                        ) {
+                            MainTab.entries.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = selectedTab == tab,
+                                    onClick = { selectedTab = tab },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = SaiOrange,
+                                        selectedTextColor = SaiPrimaryBlue,
+                                        indicatorColor = SaiOrangeContainer,
+                                        unselectedIconColor = SubtleTextGray,
+                                        unselectedTextColor = SubtleTextGray
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -419,13 +446,27 @@ fun SaiBillingApp() {
                                         .fillMaxWidth()
                                         .background(SaiPrimaryBlue)
                                         .statusBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     FilterChip(
                                         selected = billingSubTab == BillingSubTab.BILLS,
                                         onClick = { billingSubTab = BillingSubTab.BILLS },
-                                        label = { Text("Bills") },
+                                        shape = RoundedCornerShape(20.dp),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = billingSubTab == BillingSubTab.BILLS,
+                                            borderColor = Color.White.copy(alpha = 0.25f)
+                                        ),
+                                        label = {
+                                            Text(
+                                                "Bills",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = SaiOrange,
                                             selectedLabelColor = Color.White,
@@ -436,9 +477,19 @@ fun SaiBillingApp() {
                                     FilterChip(
                                         selected = billingSubTab == BillingSubTab.CART,
                                         onClick = { billingSubTab = BillingSubTab.CART },
+                                        shape = RoundedCornerShape(20.dp),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = billingSubTab == BillingSubTab.CART,
+                                            borderColor = Color.White.copy(alpha = 0.25f)
+                                        ),
                                         label = {
                                             Text(
-                                                if (cartItems.isNotEmpty()) "Cart (${cartItems.size})" else "Cart"
+                                                if (cartItems.isNotEmpty()) "Cart (${cartItems.size})" else "Cart",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
@@ -451,7 +502,21 @@ fun SaiBillingApp() {
                                     FilterChip(
                                         selected = billingSubTab == BillingSubTab.QUOTATIONS,
                                         onClick = { billingSubTab = BillingSubTab.QUOTATIONS },
-                                        label = { Text("Quotations") },
+                                        shape = RoundedCornerShape(20.dp),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = billingSubTab == BillingSubTab.QUOTATIONS,
+                                            borderColor = Color.White.copy(alpha = 0.25f)
+                                        ),
+                                        label = {
+                                            Text(
+                                                "Quotations",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = SaiOrange,
                                             selectedLabelColor = Color.White,
@@ -533,13 +598,27 @@ fun SaiBillingApp() {
                                         .fillMaxWidth()
                                         .background(SaiPrimaryBlue)
                                         .statusBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     FilterChip(
                                         selected = partySubTab == PartySubTab.CUSTOMERS,
                                         onClick = { partySubTab = PartySubTab.CUSTOMERS },
-                                        label = { Text("Customers") },
+                                        shape = RoundedCornerShape(20.dp),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = partySubTab == PartySubTab.CUSTOMERS,
+                                            borderColor = Color.White.copy(alpha = 0.25f)
+                                        ),
+                                        label = {
+                                            Text(
+                                                "Customers",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = SaiOrange,
                                             selectedLabelColor = Color.White,
@@ -550,7 +629,21 @@ fun SaiBillingApp() {
                                     FilterChip(
                                         selected = partySubTab == PartySubTab.SUPPLIERS,
                                         onClick = { partySubTab = PartySubTab.SUPPLIERS },
-                                        label = { Text("Suppliers") },
+                                        shape = RoundedCornerShape(20.dp),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = partySubTab == PartySubTab.SUPPLIERS,
+                                            borderColor = Color.White.copy(alpha = 0.25f)
+                                        ),
+                                        label = {
+                                            Text(
+                                                "Suppliers",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = SaiOrange,
                                             selectedLabelColor = Color.White,

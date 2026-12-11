@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screens.invoice
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,12 +64,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.InvoiceWithItems
 import com.example.myapplication.data.model.PaymentStatus
 import com.example.myapplication.ui.components.AddEditPrinterDialog
 import com.example.myapplication.ui.components.SelectPrinterDialog
+import com.example.myapplication.ui.theme.CardBorderLight
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiPrimaryBlue
@@ -127,8 +130,8 @@ fun InvoiceListScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Bills & Invoices", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Text("Create GST Bills & Export PDF", color = SaiOrangeContainer, fontSize = 12.sp)
+                        Text("Bills & Invoices", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.5.sp)
+                        Text("Create GST Bills & Export PDF", color = SaiOrangeContainer, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 actions = {
@@ -349,14 +352,15 @@ private fun InvoiceCard(
     }
 
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(11.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, CardBorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpenDetail)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -366,90 +370,98 @@ private fun InvoiceCard(
                     Text(
                         text = invoice.invoiceNumber,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = SaiPrimaryBlue
+                        fontSize = 14.sp,
+                        color = SaiPrimaryBlue,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = invoice.customerName,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "$formattedDate • ${invoiceWithItems.items.size} item(s)",
-                        fontSize = 12.sp,
-                        color = Color.Gray
+                        fontSize = 11.sp,
+                        color = Color.Gray,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(6.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "₹${String.format(Locale.US, "%.2f", invoice.grandTotal)}",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = SaiPrimaryBlue
+                        fontSize = 15.5.sp,
+                        color = SaiPrimaryBlue,
+                        maxLines = 1
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Surface(color = statusBg, shape = RoundedCornerShape(6.dp)) {
                         Text(
                             text = statusLabel,
                             color = statusColor,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
                     onClick = onPrint,
                     colors = ButtonDefaults.buttonColors(containerColor = SaiOrange),
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Print", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Print", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
 
                 Button(
                     onClick = onGeneratePdf,
                     colors = ButtonDefaults.buttonColors(containerColor = SaiPrimaryBlue),
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("PDF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("PDF", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
 
                 OutlinedButton(
                     onClick = onSharePdf,
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = SaiOrange)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Share", color = SaiPrimaryBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp), tint = SaiOrange)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Share", color = SaiPrimaryBlue, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
 
                 if (!invoice.isCancelled) {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Default.Cancel, contentDescription = "Cancel Bill", tint = StockLowOrange)
+                    IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Cancel, contentDescription = "Cancel Bill", tint = StockLowOrange, modifier = Modifier.size(19.dp))
                     }
                 }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete Bill", tint = StockLowRed)
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete Bill", tint = StockLowRed, modifier = Modifier.size(19.dp))
                 }
             }
         }
