@@ -8,7 +8,11 @@ import com.example.myapplication.data.model.InvoiceWithItems
 import com.example.myapplication.data.model.PrinterType
 import com.example.myapplication.data.model.QuotationWithItems
 import com.example.myapplication.data.repository.BillingRepository
+import com.example.myapplication.util.BarcodeLabelGenerator
+import com.example.myapplication.util.BarcodeLabelSpec
 import com.example.myapplication.util.BillPrinterManager
+import com.example.myapplication.util.StickerLabelSize
+import com.example.myapplication.util.ThermalBarcodeProtocol
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -197,6 +201,75 @@ class PrinterViewModel(
         }
     }
 
+    fun getSavedBarcodeProtocol(context: Context): ThermalBarcodeProtocol {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_BARCODE_PROTOCOL, ThermalBarcodeProtocol.ESC_POS.name)
+        return runCatching { ThermalBarcodeProtocol.valueOf(raw ?: ThermalBarcodeProtocol.ESC_POS.name) }
+            .getOrDefault(ThermalBarcodeProtocol.ESC_POS)
+    }
+
+    fun saveBarcodeProtocol(context: Context, protocol: ThermalBarcodeProtocol) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_BARCODE_PROTOCOL, protocol.name).apply()
+    }
+
+    fun getSavedStickerSize(context: Context): StickerLabelSize {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return BarcodeLabelGenerator.findStickerSizeById(prefs.getString(KEY_BARCODE_STICKER_SIZE, null))
+    }
+
+    fun saveStickerSize(context: Context, size: StickerLabelSize) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_BARCODE_STICKER_SIZE, size.id).apply()
+    }
+
+    fun printBarcodeLabels(
+        context: Context,
+        labels: List<BarcodeLabelSpec>,
+        printer: PrinterConfig?,
+        paperSize: String,
+        includePrice: Boolean = true,
+        includeBusinessName: Boolean = true,
+        thermalProtocol: ThermalBarcodeProtocol = ThermalBarcodeProtocol.ESC_POS,
+        stickerSize: StickerLabelSize = BarcodeLabelGenerator.DEFAULT_STICKER_SIZE,
+        onResult: (String) -> Unit = {}
+    ) {
+        saveBarcodeProtocol(context, thermalProtocol)
+        saveStickerSize(context, stickerSize)
+        viewModelScope.launch {
+            _isPrinting.value = true
+            try {
+                val settings = repository.getSettingsSync()
+                val resolvedPrinter = printer ?: if (BillPrinterManager.isThermalPaperSize(paperSize)) {
+                    printers.value.firstOrNull { it.type == PrinterType.BLUETOOTH && it.isDefault }
+                        ?: printers.value.firstOrNull { it.type == PrinterType.BLUETOOTH }
+                        ?: printers.value.firstOrNull { BillPrinterManager.isThermalPaperSize(it.paperSize) }
+                } else {
+                    null
+                }
+                val resultMsg = BillPrinterManager.printBarcodeLabels(
+                    context = context,
+                    labels = labels,
+                    settings = settings,
+                    printer = resolvedPrinter,
+                    paperSize = paperSize,
+                    includePrice = includePrice,
+                    includeBusinessName = includeBusinessName,
+                    thermalProtocol = thermalProtocol,
+                    stickerSize = stickerSize
+                )
+                _userMessage.value = resultMsg
+                onResult(resultMsg)
+            } catch (e: Exception) {
+                val msg = "Barcode print failed: ${e.localizedMessage ?: "Check printer connection"}"
+                _userMessage.value = msg
+                onResult(msg)
+            } finally {
+                _isPrinting.value = false
+            }
+        }
+    }
+
     fun clearUserMessage() {
         _userMessage.value = null
     }
@@ -204,5 +277,7 @@ class PrinterViewModel(
     companion object {
         private const val PREFS_NAME = "sai_printer_prefs"
         private const val KEY_DEFAULT_PAPER_SIZE = "default_paper_size"
+        private const val KEY_BARCODE_PROTOCOL = "barcode_thermal_protocol"
+        private const val KEY_BARCODE_STICKER_SIZE = "barcode_sticker_size"
     }
 }

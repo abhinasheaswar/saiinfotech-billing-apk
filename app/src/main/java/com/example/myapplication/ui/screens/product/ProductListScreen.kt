@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
@@ -72,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.entity.Product
 import com.example.myapplication.data.model.StockAdjustmentType
+import com.example.myapplication.ui.components.BulkInventoryBarcodesDialog
+import com.example.myapplication.ui.components.ProductBarcodeDialog
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiOrangeDark
@@ -87,17 +91,20 @@ import com.example.myapplication.ui.theme.SaiPrimaryBlueContainer
 import com.example.myapplication.ui.theme.StockLowOrange
 import com.example.myapplication.ui.theme.StockLowRed
 import com.example.myapplication.ui.theme.StockNormalGreen
+import com.example.myapplication.ui.viewmodel.PrinterViewModel
 import com.example.myapplication.ui.viewmodel.ProductViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductListScreen(
     viewModel: ProductViewModel,
+    printerViewModel: PrinterViewModel,
     onNavigateToAddProduct: () -> Unit,
     onNavigateToEditProduct: (Long) -> Unit,
     onNavigateToBarcodeScanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedCategory by viewModel.selectedCategory.collectAsState()
     val products by viewModel.products.collectAsState()
@@ -105,15 +112,29 @@ fun ProductListScreen(
     val lowStockCount by viewModel.lowStockCount.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
     val cloudSyncState by viewModel.cloudSyncState.collectAsState()
+    val companySettings by viewModel.companySettings.collectAsState()
+    val printers by printerViewModel.printers.collectAsState()
+    val defaultPrinter by printerViewModel.defaultPrinter.collectAsState()
+    val isPrinting by printerViewModel.isPrinting.collectAsState()
+    val printerMessage by printerViewModel.userMessage.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedProductForStockAdjustment by remember { mutableStateOf<Product?>(null) }
+    var selectedProductForBarcode by remember { mutableStateOf<Product?>(null) }
+    var showBulkBarcodeDialog by remember { mutableStateOf(false) }
     var productToDelete by remember { mutableStateOf<Product?>(null) }
 
     LaunchedEffect(userMessage) {
         userMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearUserMessage()
+        }
+    }
+
+    LaunchedEffect(printerMessage) {
+        printerMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            printerViewModel.clearUserMessage()
         }
     }
 
@@ -153,6 +174,16 @@ fun ProductListScreen(
                                 tint = Color.White
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = { showBulkBarcodeDialog = true },
+                        enabled = products.isNotEmpty()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCode2,
+                            contentDescription = "Generate All Barcodes PDF / Print",
+                            tint = Color.White
+                        )
                     }
                     IconButton(onClick = onNavigateToBarcodeScanner) {
                         Icon(
@@ -392,6 +423,7 @@ fun ProductListScreen(
                     items(products, key = { it.id }) { product ->
                         ProductItemCard(
                             product = product,
+                            onGenerateBarcode = { selectedProductForBarcode = product },
                             onQuickStockAdjust = { selectedProductForStockAdjustment = product },
                             onEdit = { onNavigateToEditProduct(product.id) },
                             onDelete = { productToDelete = product }
@@ -400,6 +432,74 @@ fun ProductListScreen(
                 }
             }
         }
+    }
+
+    // Single Product Barcode Generator / PDF Export / Thermal Print Dialog
+    selectedProductForBarcode?.let { product ->
+        ProductBarcodeDialog(
+            product = product,
+            businessName = companySettings?.businessName?.ifBlank { "SAI INFOTECH" } ?: "SAI INFOTECH",
+            printers = printers,
+            defaultPrinter = defaultPrinter,
+            isPrinting = isPrinting,
+            initialThermalProtocol = remember { printerViewModel.getSavedBarcodeProtocol(context) },
+            initialStickerSize = remember { printerViewModel.getSavedStickerSize(context) },
+            onSaveBarcodeToProduct = { code ->
+                viewModel.saveProductBarcode(product, code) { updated ->
+                    selectedProductForBarcode = updated
+                }
+            },
+            onSaveBluetoothPrinter = { config, onSaved ->
+                printerViewModel.savePrinter(config, onSaved)
+            },
+            onPrintLabels = { specs, printer, paperSize, includePrice, includeBusinessName, protocol, stickerSize ->
+                printerViewModel.printBarcodeLabels(
+                    context = context,
+                    labels = specs,
+                    printer = printer,
+                    paperSize = paperSize,
+                    includePrice = includePrice,
+                    includeBusinessName = includeBusinessName,
+                    thermalProtocol = protocol,
+                    stickerSize = stickerSize
+                )
+            },
+            onFeedback = { msg -> viewModel.notifyMessage(msg) },
+            onDismiss = { selectedProductForBarcode = null }
+        )
+    }
+
+    // Bulk All-Inventory Barcode Labels PDF / Thermal Print Dialog
+    if (showBulkBarcodeDialog) {
+        BulkInventoryBarcodesDialog(
+            products = products,
+            businessName = companySettings?.businessName?.ifBlank { "SAI INFOTECH" } ?: "SAI INFOTECH",
+            printers = printers,
+            defaultPrinter = defaultPrinter,
+            isPrinting = isPrinting,
+            initialThermalProtocol = remember { printerViewModel.getSavedBarcodeProtocol(context) },
+            initialStickerSize = remember { printerViewModel.getSavedStickerSize(context) },
+            onPrepareProductsWithBarcodes = { list, onReady ->
+                viewModel.ensureBarcodesForProducts(list, onReady)
+            },
+            onSaveBluetoothPrinter = { config, onSaved ->
+                printerViewModel.savePrinter(config, onSaved)
+            },
+            onPrintLabels = { specs, printer, paperSize, includePrice, includeBusinessName, protocol, stickerSize ->
+                printerViewModel.printBarcodeLabels(
+                    context = context,
+                    labels = specs,
+                    printer = printer,
+                    paperSize = paperSize,
+                    includePrice = includePrice,
+                    includeBusinessName = includeBusinessName,
+                    thermalProtocol = protocol,
+                    stickerSize = stickerSize
+                )
+            },
+            onFeedback = { msg -> viewModel.notifyMessage(msg) },
+            onDismiss = { showBulkBarcodeDialog = false }
+        )
     }
 
     // Stock Management Dialog (Add / Deduct / Set Exact Stock + Reorder Level)
@@ -446,6 +546,7 @@ fun ProductListScreen(
 @Composable
 fun ProductItemCard(
     product: Product,
+    onGenerateBarcode: () -> Unit,
     onQuickStockAdjust: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -599,8 +700,27 @@ fun ProductItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
+                    onClick = onGenerateBarcode,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SaiOrangeDark)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCode2,
+                        contentDescription = null,
+                        tint = SaiOrange,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Barcode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                OutlinedButton(
                     onClick = onQuickStockAdjust,
                     shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = SaiPrimaryBlue)
                 ) {
                     Icon(
@@ -609,10 +729,10 @@ fun ProductItemCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Manage Stock", fontSize = 12.sp)
+                    Text("Stock", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(2.dp))
 
                 IconButton(onClick = onEdit) {
                     Icon(

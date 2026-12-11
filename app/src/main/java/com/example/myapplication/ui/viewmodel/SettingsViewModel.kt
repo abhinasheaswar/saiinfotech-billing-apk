@@ -150,6 +150,73 @@ class SettingsViewModel(
         }
     }
 
+    fun saveUpiQrFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val savedPath = withContext(Dispatchers.IO) {
+                    val appContext = context.applicationContext
+                    val inputStream = appContext.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Unable to read selected QR image.")
+                    val originalBitmap = inputStream.use { BitmapFactory.decodeStream(it) }
+                        ?: throw IllegalStateException("Selected file is not a valid image.")
+
+                    val maxDim = 512
+                    val maxSide = max(originalBitmap.width, originalBitmap.height)
+                    val finalBitmap = if (maxSide > maxDim) {
+                        val scale = maxDim.toFloat() / maxSide.toFloat()
+                        val targetW = (originalBitmap.width * scale).roundToInt().coerceAtLeast(1)
+                        val targetH = (originalBitmap.height * scale).roundToInt().coerceAtLeast(1)
+                        Bitmap.createScaledBitmap(originalBitmap, targetW, targetH, true).also {
+                            if (it !== originalBitmap) originalBitmap.recycle()
+                        }
+                    } else {
+                        originalBitmap
+                    }
+
+                    val mediaDir = File(appContext.filesDir, "media").apply { mkdirs() }
+                    mediaDir.listFiles { file -> file.name.startsWith("upi_qr_") }?.forEach { it.delete() }
+
+                    val qrFile = File(mediaDir, "upi_qr_${System.currentTimeMillis()}.png")
+                    FileOutputStream(qrFile).use { out ->
+                        finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    finalBitmap.recycle()
+                    qrFile.absolutePath
+                }
+
+                val current = repository.getSettingsSync() ?: CompanySettings()
+                repository.updateSettings(
+                    current.copy(
+                        id = 1L,
+                        upiEnabled = true,
+                        upiQrPath = savedPath
+                    )
+                )
+                _userMessage.value = "UPI QR code image saved for Bills!"
+            } catch (e: Exception) {
+                _userMessage.value = "Failed to save UPI QR image: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun removeUpiQr() {
+        viewModelScope.launch {
+            try {
+                val current = repository.getSettingsSync() ?: CompanySettings()
+                withContext(Dispatchers.IO) {
+                    current.upiQrPath?.let { path ->
+                        val file = File(path)
+                        if (file.exists()) file.delete()
+                    }
+                }
+                repository.updateSettings(current.copy(id = 1L, upiQrPath = null))
+                _userMessage.value = "UPI QR code image removed."
+            } catch (e: Exception) {
+                _userMessage.value = "Failed to remove UPI QR image: ${e.localizedMessage}"
+            }
+        }
+    }
+
     fun exportBackup(context: Context, uri: Uri) {
         viewModelScope.launch {
             val backupRepo = BackupRestoreRepository(

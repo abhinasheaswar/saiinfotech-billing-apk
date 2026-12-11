@@ -62,10 +62,16 @@ object InvoicePdfGenerator {
                 gstRate = it.gstRate
             )
         }
+        val hasGst = (inv.cgstAmount + inv.sgstAmount + inv.igstAmount) > 0.001 || rows.any { it.gstRate > 0.0 }
+        val resolvedTitle = when {
+            inv.isCancelled -> "CANCELLED INVOICE"
+            hasGst -> "GST INVOICE"
+            else -> "INVOICE"
+        }
         return renderDocumentPdf(
             context = context,
             settings = settings,
-            docTitle = if (inv.isCancelled) "CANCELLED INVOICE" else "GST INVOICE",
+            docTitle = resolvedTitle,
             numberLabel = "Invoice: ${inv.invoiceNumber}",
             dateLabel = "Date: ${BillingFormatUtils.formatBillDate(inv.date)}",
             extraMetaLine = null,
@@ -348,8 +354,11 @@ object InvoicePdfGenerator {
             canvas.drawText("Phone: $customerMobile", MARGIN, y, regularPaint)
             y += 13.5f
         }
-        canvas.drawText("GSTIN: $customerGstin", MARGIN, y, regularPaint)
-        y += 14f
+        if (customerGstin.isNotBlank()) {
+            canvas.drawText("GSTIN: $customerGstin", MARGIN, y, regularPaint)
+            y += 13.5f
+        }
+        y += 6f
 
         // 4. Five-Column Bordered Table: SL NO | Description | Qty | Rate | Amount
         val tableLeft = MARGIN
@@ -424,12 +433,16 @@ object InvoicePdfGenerator {
 
         y += 28f
 
-        // Ensure totals + footer fit comfortably
-        if (y + 230f > PAGE_HEIGHT - MARGIN) {
+        val hasGst = (cgst + sgst + igst) > 0.001 || rows.any { it.gstRate > 0.0 }
+        val hasUpi = UpiQrHelper.hasUpiDisplayContent(settings)
+        val requiredFooterSpace = if (hasUpi) 320f else 230f
+
+        // Ensure totals + UPI + footer fit comfortably
+        if (y + requiredFooterSpace > PAGE_HEIGHT - MARGIN) {
             startNewPage()
         }
 
-        // 5. Right-aligned Totals Section (matching screenshot)
+        // 5. Right-aligned Totals Section
         val totalsLabelX = tableLeft + 245f
         val totalsRightX = tableRight - 8f
 
@@ -443,21 +456,25 @@ object InvoicePdfGenerator {
             y += 20f
         }
 
-        val uniformRate = BillingFormatUtils.uniformGstRate(rows.map { it.gstRate })
-        if (stateType == StateType.INTRA_STATE) {
-            val halfLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it / 2.0)})" }.orEmpty()
-            canvas.drawText("CGST$halfLabel", totalsLabelX, y, totalsLabelPaint)
-            canvas.drawText(BillingFormatUtils.formatIndianCurrency(cgst), totalsRightX, y, totalsValuePaint)
-            y += 20f
+        if (hasGst) {
+            val uniformRate = BillingFormatUtils.uniformGstRate(rows.map { it.gstRate })
+            if (stateType == StateType.INTRA_STATE) {
+                val halfLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it / 2.0)})" }.orEmpty()
+                canvas.drawText("CGST$halfLabel", totalsLabelX, y, totalsLabelPaint)
+                canvas.drawText(BillingFormatUtils.formatIndianCurrency(cgst), totalsRightX, y, totalsValuePaint)
+                y += 20f
 
-            canvas.drawText("SGST$halfLabel", totalsLabelX, y, totalsLabelPaint)
-            canvas.drawText(BillingFormatUtils.formatIndianCurrency(sgst), totalsRightX, y, totalsValuePaint)
-            y += 10f
+                canvas.drawText("SGST$halfLabel", totalsLabelX, y, totalsLabelPaint)
+                canvas.drawText(BillingFormatUtils.formatIndianCurrency(sgst), totalsRightX, y, totalsValuePaint)
+                y += 10f
+            } else {
+                val igstLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it)})" }.orEmpty()
+                canvas.drawText("IGST$igstLabel", totalsLabelX, y, totalsLabelPaint)
+                canvas.drawText(BillingFormatUtils.formatIndianCurrency(igst), totalsRightX, y, totalsValuePaint)
+                y += 10f
+            }
         } else {
-            val igstLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it)})" }.orEmpty()
-            canvas.drawText("IGST$igstLabel", totalsLabelX, y, totalsLabelPaint)
-            canvas.drawText(BillingFormatUtils.formatIndianCurrency(igst), totalsRightX, y, totalsValuePaint)
-            y += 10f
+            y -= 8f
         }
 
         canvas.drawLine(totalsLabelX - 6f, y, tableRight, y, brownLinePaint)
@@ -477,17 +494,74 @@ object InvoicePdfGenerator {
         if (!paymentMode.isNullOrBlank()) {
             y += 4f
             canvas.drawText("Payment Mode: $paymentMode", MARGIN, y, wordsPaint)
-            y += 18f
+            y += 16f
         } else {
-            y += 12f
+            y += 10f
+        }
+
+        // 6b. UPI QR & Payment Details (if configured in Settings)
+        if (hasUpi && settings != null) {
+            if (y + 115f > PAGE_HEIGHT - MARGIN) {
+                startNewPage()
+            }
+            val qrBitmap = UpiQrHelper.resolveUpiQrBitmap(
+                settings = settings,
+                amount = if (paymentMode != null) grandTotal else null,
+                note = fileBaseName,
+                sizePx = 320
+            )
+            val boxTop = y + 4f
+            val qrSize = 72f
+            val boxH = if (qrBitmap != null) 88f else 50f
+            val boxRight = minOf(PAGE_WIDTH - MARGIN, MARGIN + 300f)
+
+            fillPaint.color = Color.parseColor("#F8FAFC")
+            canvas.drawRect(MARGIN, boxTop, boxRight, boxTop + boxH, fillPaint)
+            canvas.drawRect(MARGIN, boxTop, boxRight, boxTop + boxH, borderPaint)
+
+            var textStartX = MARGIN + 10f
+            if (qrBitmap != null) {
+                val qrLeft = MARGIN + 8f
+                val qrTop = boxTop + (boxH - qrSize) / 2f
+                fillPaint.color = Color.WHITE
+                canvas.drawRect(qrLeft - 2f, qrTop - 2f, qrLeft + qrSize + 2f, qrTop + qrSize + 2f, fillPaint)
+                canvas.drawBitmap(
+                    qrBitmap,
+                    null,
+                    RectF(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize),
+                    Paint().apply { isFilterBitmap = false }
+                )
+                qrBitmap.recycle()
+                textStartX = qrLeft + qrSize + 12f
+            }
+
+            val textMaxW = (boxRight - textStartX) - 10f
+            var upiTextY = boxTop + 22f
+            canvas.drawText("Scan & Pay via UPI", textStartX, upiTextY, boldPaint)
+            upiTextY += 15f
+            if (settings.upiId.isNotBlank()) {
+                wrapText("UPI ID: ${settings.upiId.trim()}", regularPaint, textMaxW).forEach { line ->
+                    canvas.drawText(line, textStartX, upiTextY, regularPaint)
+                    upiTextY += 13f
+                }
+            }
+            val payee = UpiQrHelper.resolvePayeeName(settings)
+            if (payee.isNotBlank()) {
+                wrapText("Payee: $payee", regularPaint, textMaxW).forEach { line ->
+                    canvas.drawText(line, textStartX, upiTextY, regularPaint)
+                    upiTextY += 13f
+                }
+            }
+
+            y = boxTop + boxH + 10f
         }
 
         // 7. Centered Thank You Note
-        y += 14f
+        y += 10f
         canvas.drawText(footerNote, PAGE_WIDTH / 2f, y, centerNotePaint)
 
         // 8. Signature Row (Customer Signature on left, For SAI INFOTECH / Authorised Signature on right)
-        y += 42f
+        y += 40f
         canvas.drawText("Customer Signature", MARGIN, y, regularPaint)
         canvas.drawLine(MARGIN, y + 10f, MARGIN + 105f, y + 10f, borderPaint)
 
@@ -571,7 +645,10 @@ object InvoicePdfGenerator {
         val logoFile = settings?.logoPath?.let { File(it) }?.takeIf { it.exists() }
         val logoBitmap = logoFile?.let { BitmapFactory.decodeFile(it.absolutePath) }
             ?: BitmapFactory.decodeResource(context.resources, R.drawable.sai_infotech_logo)
-        val estimatedHeight = (240 + (if (logoBitmap != null) 46 else 0) + rows.size * 26 + if (customerAddress.isNotBlank()) 24 else 0).coerceAtLeast(320)
+        val hasGst = (cgst + sgst + igst) > 0.001 || rows.any { it.gstRate > 0.0 }
+        val hasUpi = UpiQrHelper.hasUpiDisplayContent(settings)
+        val upiExtraHeight = if (hasUpi) (if (is58mm) 110 else 130) else 0
+        val estimatedHeight = (240 + (if (logoBitmap != null) 46 else 0) + upiExtraHeight + rows.size * 26 + if (customerAddress.isNotBlank()) 24 else 0).coerceAtLeast(320)
 
         val document = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(pageW, estimatedHeight, 1).create()
@@ -668,20 +745,22 @@ object InvoicePdfGenerator {
             y += lineH
         }
 
-        val uniformRate = BillingFormatUtils.uniformGstRate(rows.map { it.gstRate })
-        if (stateType == StateType.INTRA_STATE) {
-            val halfLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it / 2.0)})" }.orEmpty()
-            canvas.drawText("CGST$halfLabel", pad, y, regularPaint)
-            canvas.drawText(BillingFormatUtils.formatIndianCurrency(cgst), pageW - pad, y, rightRegular)
-            y += lineH
-            canvas.drawText("SGST$halfLabel", pad, y, regularPaint)
-            canvas.drawText(BillingFormatUtils.formatIndianCurrency(sgst), pageW - pad, y, rightRegular)
-            y += lineH
-        } else {
-            val igstLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it)})" }.orEmpty()
-            canvas.drawText("IGST$igstLabel", pad, y, regularPaint)
-            canvas.drawText(BillingFormatUtils.formatIndianCurrency(igst), pageW - pad, y, rightRegular)
-            y += lineH
+        if (hasGst) {
+            val uniformRate = BillingFormatUtils.uniformGstRate(rows.map { it.gstRate })
+            if (stateType == StateType.INTRA_STATE) {
+                val halfLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it / 2.0)})" }.orEmpty()
+                canvas.drawText("CGST$halfLabel", pad, y, regularPaint)
+                canvas.drawText(BillingFormatUtils.formatIndianCurrency(cgst), pageW - pad, y, rightRegular)
+                y += lineH
+                canvas.drawText("SGST$halfLabel", pad, y, regularPaint)
+                canvas.drawText(BillingFormatUtils.formatIndianCurrency(sgst), pageW - pad, y, rightRegular)
+                y += lineH
+            } else {
+                val igstLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it)})" }.orEmpty()
+                canvas.drawText("IGST$igstLabel", pad, y, regularPaint)
+                canvas.drawText(BillingFormatUtils.formatIndianCurrency(igst), pageW - pad, y, rightRegular)
+                y += lineH
+            }
         }
 
         canvas.drawLine(pad, y, pageW - pad, y, linePaint)
@@ -698,7 +777,34 @@ object InvoicePdfGenerator {
             canvas.drawText("Payment Mode: $paymentMode", pad, y, boldPaint)
             y += lineH
         }
-        y += 6f
+        if (hasUpi && settings != null) {
+            y += 4f
+            canvas.drawText("Scan & Pay via UPI", pageW / 2f, y, centerPaint)
+            y += 4f
+            val qrBitmap = UpiQrHelper.resolveUpiQrBitmap(
+                settings = settings,
+                amount = if (paymentMode != null) grandTotal else null,
+                note = fileBaseName,
+                sizePx = 280
+            )
+            if (qrBitmap != null) {
+                val qrDrawSize = if (is58mm) 64f else 82f
+                val qrLeft = (pageW - qrDrawSize) / 2f
+                canvas.drawBitmap(
+                    qrBitmap,
+                    null,
+                    RectF(qrLeft, y, qrLeft + qrDrawSize, y + qrDrawSize),
+                    Paint().apply { isFilterBitmap = false }
+                )
+                qrBitmap.recycle()
+                y += qrDrawSize + lineH
+            }
+            if (settings.upiId.isNotBlank()) {
+                canvas.drawText("UPI: ${settings.upiId.trim()}", pageW / 2f, y, centerPaint)
+                y += lineH
+            }
+        }
+        y += 4f
         canvas.drawText(footerNote, pageW / 2f, y, centerPaint)
 
         document.finishPage(page)

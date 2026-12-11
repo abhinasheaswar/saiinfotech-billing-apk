@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +50,7 @@ import com.example.myapplication.data.entity.Product
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiPrimaryBlue
 import com.example.myapplication.ui.viewmodel.ProductViewModel
+import com.example.myapplication.util.BarcodeLabelGenerator
 import com.example.myapplication.util.TextAutoCorrector
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -201,15 +203,28 @@ fun AddEditProductScreen(
                     label = { Text("Barcode") },
                     singleLine = true,
                     trailingIcon = {
-                        IconButton(onClick = onScanBarcode) {
-                            Icon(
-                                imageVector = Icons.Default.QrCodeScanner,
-                                contentDescription = "Scan Barcode",
-                                tint = SaiOrange
-                            )
+                        Row {
+                            IconButton(
+                                onClick = {
+                                    barcode = BarcodeLabelGenerator.generateFreshBarcode(productId ?: 0L)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Auto-Generate Barcode",
+                                    tint = SaiPrimaryBlue
+                                )
+                            }
+                            IconButton(onClick = onScanBarcode) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCodeScanner,
+                                    contentDescription = "Scan Barcode",
+                                    tint = SaiOrange
+                                )
+                            }
                         }
                     },
-                    modifier = Modifier.weight(1.2f)
+                    modifier = Modifier.weight(1.3f)
                 )
             }
 

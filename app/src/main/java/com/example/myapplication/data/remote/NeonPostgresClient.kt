@@ -46,6 +46,21 @@ data class NeonRow(private val json: JSONObject) {
     }
 
     fun getInt(column: String, default: Int = 0): Int = getLong(column, default.toLong()).toInt()
+
+    fun getBoolean(column: String, default: Boolean = false): Boolean {
+        if (!hasNonNull(column)) return default
+        return when (val raw = json.opt(column)) {
+            is Boolean -> raw
+            is Number -> raw.toInt() != 0
+            is String -> when (raw.trim().lowercase()) {
+                "true", "t", "1", "yes", "y" -> true
+                "false", "f", "0", "no", "n" -> false
+                else -> default
+            }
+            null -> default
+            else -> default
+        }
+    }
 }
 
 data class NeonQueryResult(

@@ -55,6 +55,7 @@ import com.example.myapplication.ui.screens.auth.LoginScreen
 import com.example.myapplication.ui.screens.customer.CustomerListScreen
 import com.example.myapplication.ui.screens.dashboard.DashboardScreen
 import com.example.myapplication.ui.screens.expense.ExpenseListScreen
+import com.example.myapplication.ui.screens.invoice.BillingCartScreen
 import com.example.myapplication.ui.screens.invoice.CreateInvoiceScreen
 import com.example.myapplication.ui.screens.invoice.InvoiceDetailScreen
 import com.example.myapplication.ui.screens.invoice.InvoiceListScreen
@@ -104,6 +105,7 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
 
 private enum class BillingSubTab {
     BILLS,
+    CART,
     QUOTATIONS
 }
 
@@ -126,6 +128,8 @@ private sealed interface SubScreen {
     data class BarcodeScanner(
         val returnToProductForm: Boolean = false,
         val editProductId: Long? = null,
+        val returnToCreateBill: Boolean = false,
+        val enableCartMode: Boolean = true,
     ) : SubScreen
 }
 
@@ -154,8 +158,8 @@ fun SaiBillingApp() {
         dashboardViewModel.syncWithCloud()
         if (authSession.isLoggedIn) {
             while (true) {
-                delay(30_000L)
-                dashboardViewModel.autoSyncIfDue(minIntervalMs = 25_000L)
+                delay(15_000L)
+                dashboardViewModel.autoSyncIfDue(minIntervalMs = 12_000L)
             }
         }
     }
@@ -164,7 +168,7 @@ fun SaiBillingApp() {
     DisposableEffect(lifecycleOwner, authSession.isLoggedIn) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && authSession.isLoggedIn) {
-                dashboardViewModel.autoSyncIfDue(minIntervalMs = 10_000L)
+                dashboardViewModel.autoSyncIfDue(minIntervalMs = 5_000L)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -189,14 +193,15 @@ fun SaiBillingApp() {
     var billingSubTab by remember { mutableStateOf(BillingSubTab.BILLS) }
     var partySubTab by remember { mutableStateOf(PartySubTab.CUSTOMERS) }
     var subScreen by remember { mutableStateOf<SubScreen>(SubScreen.None) }
+    val cartItems by invoiceViewModel.cartItems.collectAsState()
 
     BackHandler(enabled = (subScreen != SubScreen.None) || (selectedTab != MainTab.DASHBOARD)) {
         when (val current = subScreen) {
             is SubScreen.BarcodeScanner -> {
-                subScreen = if (current.returnToProductForm) {
-                    SubScreen.AddEditProduct(productId = current.editProductId)
-                } else {
-                    SubScreen.None
+                subScreen = when {
+                    current.returnToProductForm -> SubScreen.AddEditProduct(productId = current.editProductId)
+                    current.returnToCreateBill -> SubScreen.CreateBill
+                    else -> SubScreen.None
                 }
             }
             is SubScreen.PrinterSetup -> {
@@ -249,6 +254,18 @@ fun SaiBillingApp() {
                 onViewBillDetails = { savedId ->
                     subScreen = SubScreen.BillDetail(savedId)
                 },
+                onScanBarcodeToBill = {
+                    subScreen = SubScreen.BarcodeScanner(
+                        returnToProductForm = false,
+                        returnToCreateBill = true,
+                        enableCartMode = true
+                    )
+                },
+                onOpenBillingCart = {
+                    selectedTab = MainTab.BILLS
+                    billingSubTab = BillingSubTab.CART
+                    subScreen = SubScreen.None
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -281,7 +298,8 @@ fun SaiBillingApp() {
                 onScanBarcode = {
                     subScreen = SubScreen.BarcodeScanner(
                         returnToProductForm = true,
-                        editProductId = current.productId
+                        editProductId = current.productId,
+                        enableCartMode = false
                     )
                 },
                 modifier = Modifier.fillMaxSize()
@@ -304,11 +322,23 @@ fun SaiBillingApp() {
                     }
                 },
                 onNavigateBack = {
-                    subScreen = if (current.returnToProductForm) {
-                        SubScreen.AddEditProduct(productId = current.editProductId)
-                    } else {
-                        SubScreen.None
+                    subScreen = when {
+                        current.returnToProductForm -> SubScreen.AddEditProduct(productId = current.editProductId)
+                        current.returnToCreateBill -> SubScreen.CreateBill
+                        else -> SubScreen.None
                     }
+                },
+                invoiceViewModel = invoiceViewModel,
+                enableCartMode = current.enableCartMode && !current.returnToProductForm,
+                onOpenCart = {
+                    selectedTab = MainTab.BILLS
+                    billingSubTab = BillingSubTab.CART
+                    subScreen = SubScreen.None
+                },
+                onProceedToBill = {
+                    selectedTab = MainTab.BILLS
+                    billingSubTab = BillingSubTab.BILLS
+                    subScreen = SubScreen.CreateBill
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -404,6 +434,21 @@ fun SaiBillingApp() {
                                         )
                                     )
                                     FilterChip(
+                                        selected = billingSubTab == BillingSubTab.CART,
+                                        onClick = { billingSubTab = BillingSubTab.CART },
+                                        label = {
+                                            Text(
+                                                if (cartItems.isNotEmpty()) "Cart (${cartItems.size})" else "Cart"
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = SaiOrange,
+                                            selectedLabelColor = Color.White,
+                                            containerColor = Color.White.copy(alpha = 0.14f),
+                                            labelColor = Color.White
+                                        )
+                                    )
+                                    FilterChip(
                                         selected = billingSubTab == BillingSubTab.QUOTATIONS,
                                         onClick = { billingSubTab = BillingSubTab.QUOTATIONS },
                                         label = { Text("Quotations") },
@@ -420,22 +465,48 @@ fun SaiBillingApp() {
                                         .weight(1f)
                                         .consumeWindowInsets(WindowInsets.statusBars)
                                 ) {
-                                    if (billingSubTab == BillingSubTab.BILLS) {
-                                        InvoiceListScreen(
-                                            viewModel = invoiceViewModel,
-                                            printerViewModel = printerViewModel,
-                                            onNavigateToCreateBill = { subScreen = SubScreen.CreateBill },
-                                            onNavigateToBillDetail = { invoiceId ->
-                                                subScreen = SubScreen.BillDetail(invoiceId)
-                                            }
-                                        )
-                                    } else {
-                                        QuotationListScreen(
-                                            viewModel = quotationViewModel,
-                                            printerViewModel = printerViewModel,
-                                            onNavigateToCreateQuotation = { subScreen = SubScreen.CreateQuotation },
-                                            onConvertedToBill = { billingSubTab = BillingSubTab.BILLS }
-                                        )
+                                    when (billingSubTab) {
+                                        BillingSubTab.BILLS -> {
+                                            InvoiceListScreen(
+                                                viewModel = invoiceViewModel,
+                                                printerViewModel = printerViewModel,
+                                                onNavigateToCreateBill = { subScreen = SubScreen.CreateBill },
+                                                onNavigateToBillDetail = { invoiceId ->
+                                                    subScreen = SubScreen.BillDetail(invoiceId)
+                                                },
+                                                onOpenCart = { billingSubTab = BillingSubTab.CART },
+                                                onScanBarcodeToBill = {
+                                                    subScreen = SubScreen.BarcodeScanner(
+                                                        returnToProductForm = false,
+                                                        enableCartMode = true
+                                                    )
+                                                }
+                                            )
+                                        }
+
+                                        BillingSubTab.CART -> {
+                                            BillingCartScreen(
+                                                viewModel = invoiceViewModel,
+                                                onScanBarcodeToCart = {
+                                                    subScreen = SubScreen.BarcodeScanner(
+                                                        returnToProductForm = false,
+                                                        enableCartMode = true
+                                                    )
+                                                },
+                                                onProceedToCreateBill = {
+                                                    subScreen = SubScreen.CreateBill
+                                                }
+                                            )
+                                        }
+
+                                        BillingSubTab.QUOTATIONS -> {
+                                            QuotationListScreen(
+                                                viewModel = quotationViewModel,
+                                                printerViewModel = printerViewModel,
+                                                onNavigateToCreateQuotation = { subScreen = SubScreen.CreateQuotation },
+                                                onConvertedToBill = { billingSubTab = BillingSubTab.BILLS }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -443,6 +514,7 @@ fun SaiBillingApp() {
 
                         MainTab.PRODUCTS -> ProductListScreen(
                             viewModel = productViewModel,
+                            printerViewModel = printerViewModel,
                             onNavigateToAddProduct = {
                                 subScreen = SubScreen.AddEditProduct()
                             },

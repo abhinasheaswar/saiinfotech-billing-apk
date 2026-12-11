@@ -126,6 +126,7 @@ fun CreateQuotationScreen(
     var customerMobile by remember { mutableStateOf("") }
     var customerAddress by remember { mutableStateOf("") }
     var customerGstin by remember { mutableStateOf("") }
+    var isGstQuotation by remember { mutableStateOf(true) }
     var stateType by remember { mutableStateOf(StateType.INTRA_STATE) }
     var validityDays by remember { mutableIntStateOf(7) }
     var termsAndConditions by remember { mutableStateOf("") }
@@ -224,12 +225,17 @@ fun CreateQuotationScreen(
         }
     }
 
-    val subTotal = draftItems.sumOf { it.quantity * it.rate }
-    val totalDiscount = draftItems.sumOf { it.discountAmount.coerceIn(0.0, it.quantity * it.rate) }
-    val totalTax = draftItems.sumOf { it.gstAmount() }
-    val cgst = if (stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
-    val sgst = if (stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
-    val igst = if (stateType == StateType.INTER_STATE) totalTax else 0.0
+    val effectiveDraftItems = if (isGstQuotation) {
+        draftItems.toList()
+    } else {
+        draftItems.map { it.copy(gstRate = 0.0) }
+    }
+    val subTotal = effectiveDraftItems.sumOf { it.quantity * it.rate }
+    val totalDiscount = effectiveDraftItems.sumOf { it.discountAmount.coerceIn(0.0, it.quantity * it.rate) }
+    val totalTax = if (isGstQuotation) effectiveDraftItems.sumOf { it.gstAmount() } else 0.0
+    val cgst = if (isGstQuotation && stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
+    val sgst = if (isGstQuotation && stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
+    val igst = if (isGstQuotation && stateType == StateType.INTER_STATE) totalTax else 0.0
     val grandTotal = max(0.0, subTotal - totalDiscount) + totalTax
 
     fun submitQuotation(openPdfImmediately: Boolean, printImmediately: Boolean = false) {
@@ -242,7 +248,7 @@ fun CreateQuotationScreen(
             customerGstin = customerGstin,
             stateType = stateType,
             validityDays = validityDays,
-            draftItems = draftItems.toList(),
+            draftItems = effectiveDraftItems,
             termsAndConditions = termsAndConditions
         ) { saved ->
             val shouldAutoPrint = printImmediately || (selectedPrinter?.autoPrint == true)
@@ -471,25 +477,49 @@ fun CreateQuotationScreen(
                         }
                     }
 
+                    Text("Quotation Tax Type", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SaiPrimaryBlue)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = stateType == StateType.INTRA_STATE,
-                            onClick = { stateType = StateType.INTRA_STATE },
-                            label = { Text("Intra-State (CGST+SGST)") },
+                            selected = isGstQuotation,
+                            onClick = { isGstQuotation = true },
+                            label = { Text("GST") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = SaiPrimaryBlue,
                                 selectedLabelColor = Color.White
                             )
                         )
                         FilterChip(
-                            selected = stateType == StateType.INTER_STATE,
-                            onClick = { stateType = StateType.INTER_STATE },
-                            label = { Text("Inter-State (IGST)") },
+                            selected = !isGstQuotation,
+                            onClick = { isGstQuotation = false },
+                            label = { Text("Non-GST") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SaiPrimaryBlue,
+                                selectedContainerColor = SaiOrange,
                                 selectedLabelColor = Color.White
                             )
                         )
+                    }
+
+                    if (isGstQuotation) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = stateType == StateType.INTRA_STATE,
+                                onClick = { stateType = StateType.INTRA_STATE },
+                                label = { Text("Intra-State (CGST+SGST)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SaiPrimaryBlue,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                            FilterChip(
+                                selected = stateType == StateType.INTER_STATE,
+                                onClick = { stateType = StateType.INTER_STATE },
+                                label = { Text("Inter-State (IGST)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SaiPrimaryBlue,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -551,6 +581,7 @@ fun CreateQuotationScreen(
                         draftItems.forEachIndexed { index, item ->
                             QuoteDraftItemRow(
                                 item = item,
+                                isGstQuotation = isGstQuotation,
                                 onUpdate = { updated -> draftItems[index] = updated },
                                 onRemove = { draftItems.removeAt(index) }
                             )
@@ -579,11 +610,13 @@ fun CreateQuotationScreen(
                     if (totalDiscount > 0.0) {
                         QuoteSummaryLine("Discount", -totalDiscount)
                     }
-                    if (stateType == StateType.INTRA_STATE) {
-                        QuoteSummaryLine("CGST", cgst)
-                        QuoteSummaryLine("SGST", sgst)
-                    } else {
-                        QuoteSummaryLine("IGST", igst)
+                    if (isGstQuotation) {
+                        if (stateType == StateType.INTRA_STATE) {
+                            QuoteSummaryLine("CGST", cgst)
+                            QuoteSummaryLine("SGST", sgst)
+                        } else {
+                            QuoteSummaryLine("IGST", igst)
+                        }
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -874,6 +907,7 @@ fun CreateQuotationScreen(
 @Composable
 private fun QuoteDraftItemRow(
     item: BillDraftItem,
+    isGstQuotation: Boolean,
     onUpdate: (BillDraftItem) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -897,12 +931,15 @@ private fun QuoteDraftItemRow(
                 Text(item.productName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SaiPrimaryBlue)
                 val meta = buildList {
                     if (item.hsnCode.isNotBlank()) add("HSN: ${item.hsnCode}")
-                    add("GST ${item.gstRate.toInt()}%")
+                    if (isGstQuotation) add("GST ${item.gstRate.toInt()}%")
                 }.joinToString(" • ")
-                Text(meta, fontSize = 11.sp, color = Color.Gray)
+                if (meta.isNotBlank()) {
+                    Text(meta, fontSize = 11.sp, color = Color.Gray)
+                }
             }
+            val displayLineTotal = if (isGstQuotation) item.lineTotal() else item.taxableAmount
             Text(
-                text = "₹${String.format(Locale.US, "%.2f", item.lineTotal())}",
+                text = "₹${String.format(Locale.US, "%.2f", displayLineTotal)}",
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 color = SaiPrimaryBlue

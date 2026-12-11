@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Star
@@ -102,6 +103,7 @@ import com.example.myapplication.ui.theme.StockLowRed
 import com.example.myapplication.ui.theme.StockNormalGreen
 import com.example.myapplication.ui.viewmodel.PrinterViewModel
 import com.example.myapplication.ui.viewmodel.SettingsViewModel
+import com.example.myapplication.util.UpiQrHelper
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -156,6 +158,9 @@ fun SettingsScreen(
     var accountNumber by remember { mutableStateOf("") }
     var ifscCode by remember { mutableStateOf("") }
     var branch by remember { mutableStateOf("") }
+    var upiEnabled by remember { mutableStateOf(true) }
+    var upiId by remember { mutableStateOf("") }
+    var upiName by remember { mutableStateOf("") }
 
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -178,6 +183,9 @@ fun SettingsScreen(
             accountNumber = current.accountNumber
             ifscCode = current.ifscCode
             branch = current.branch
+            upiEnabled = current.upiEnabled
+            upiId = current.upiId
+            upiName = current.upiName
             initialized = true
         }
     }
@@ -201,6 +209,15 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.saveLogoFromUri(context, uri)
+        }
+    }
+
+    val upiQrPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.saveUpiQrFromUri(context, uri)
+            upiEnabled = true
         }
     }
 
@@ -243,7 +260,10 @@ fun SettingsScreen(
                 bankName = bankName.trim(),
                 accountNumber = accountNumber.trim(),
                 ifscCode = ifscCode.trim(),
-                branch = branch.trim()
+                branch = branch.trim(),
+                upiEnabled = upiEnabled,
+                upiId = upiId.trim(),
+                upiName = upiName.trim()
             ),
             onComplete = onNavigateBack
         )
@@ -844,6 +864,160 @@ fun SettingsScreen(
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+            }
+
+            // UPI Payment Details & QR Code Card
+            val currentUpiQrPath = existingSettings?.upiQrPath
+            val uploadedUpiQrBitmap = remember(currentUpiQrPath) {
+                currentUpiQrPath?.let { path ->
+                    val file = File(path)
+                    if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                }
+            }
+            val generatedUpiQrBitmap = remember(upiId, upiName, businessName, uploadedUpiQrBitmap) {
+                if (uploadedUpiQrBitmap != null || upiId.isBlank()) {
+                    null
+                } else {
+                    val payee = upiName.trim().ifBlank { businessName.trim().ifBlank { "SAI INFOTECH" } }
+                    val uri = UpiQrHelper.buildUpiPaymentUri(upiId = upiId, payeeName = payee)
+                    UpiQrHelper.generateQrBitmap(uri, sizePx = 280)
+                }
+            }
+            val previewQrBitmap = uploadedUpiQrBitmap ?: generatedUpiQrBitmap
+
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "UPI Payment Details & QR Code",
+                                fontWeight = FontWeight.Bold,
+                                color = SaiPrimaryBlue,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = "Upload UPI QR image or enter UPI ID to print on bills & PDFs",
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
+                        }
+                        Switch(
+                            checked = upiEnabled,
+                            onCheckedChange = { upiEnabled = it },
+                            colors = SwitchDefaults.colors(checkedTrackColor = SaiOrange)
+                        )
+                    }
+
+                    if (upiEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(90.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color.LightGray, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (previewQrBitmap != null) {
+                                    Image(
+                                        bitmap = previewQrBitmap.asImageBitmap(),
+                                        contentDescription = "UPI QR Code",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(4.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.QrCode2,
+                                        contentDescription = "No UPI QR",
+                                        tint = Color.Gray,
+                                        modifier = Modifier.size(44.dp)
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { upiQrPickerLauncher.launch("image/*") },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SaiPrimaryBlue),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (uploadedUpiQrBitmap != null) "Change UPI QR" else "Upload UPI QR",
+                                        color = Color.White
+                                    )
+                                }
+
+                                if (uploadedUpiQrBitmap != null) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.removeUpiQr() },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = StockLowRed
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Remove QR Image", color = StockLowRed)
+                                    }
+                                } else if (generatedUpiQrBitmap != null) {
+                                    Text(
+                                        text = "Auto-generated QR from UPI ID",
+                                        fontSize = 11.sp,
+                                        color = StockNormalGreen,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = upiId,
+                            onValueChange = { upiId = it },
+                            label = { Text("UPI ID (e.g. saiinfotech@okicici)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = upiName,
+                            onValueChange = { upiName = it },
+                            label = { Text("UPI Payee Name (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
 

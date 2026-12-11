@@ -2,11 +2,13 @@ package com.example.myapplication.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.myapplication.data.entity.CompanySettings
 import com.example.myapplication.data.entity.Product
 import com.example.myapplication.data.entity.StockAdjustment
 import com.example.myapplication.data.model.StockAdjustmentType
 import com.example.myapplication.data.remote.CloudSyncState
 import com.example.myapplication.data.repository.BillingRepository
+import com.example.myapplication.util.BarcodeLabelGenerator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +24,9 @@ class ProductViewModel(
 ) : ViewModel() {
 
     val cloudSyncState: StateFlow<CloudSyncState> = repository.cloudSyncState
+
+    val companySettings: StateFlow<CompanySettings?> = repository.getSettings()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -165,6 +170,52 @@ class ProductViewModel(
                 _userMessage.value = "No product found for barcode: $barcode"
             }
         }
+    }
+
+    fun saveProductBarcode(product: Product, barcode: String, onSaved: (Product) -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                val clean = BarcodeLabelGenerator.sanitizeBarcodeForCode128(barcode)
+                if (product.barcode == clean) {
+                    onSaved(product)
+                    return@launch
+                }
+                val updated = product.copy(barcode = clean)
+                repository.updateProduct(updated)
+                _userMessage.value = "Barcode '$clean' saved for ${product.name}"
+                onSaved(updated)
+            } catch (e: Exception) {
+                _userMessage.value = "Failed to save barcode: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun ensureBarcodesForProducts(
+        items: List<Product>,
+        onReady: (List<Product>) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val resolved = items.map { product ->
+                    val existing = product.barcode?.trim().orEmpty()
+                    if (existing.isNotBlank()) {
+                        product
+                    } else {
+                        val generated = BarcodeLabelGenerator.resolveOrGenerateBarcode(product)
+                        val updated = product.copy(barcode = generated)
+                        repository.updateProduct(updated)
+                        updated
+                    }
+                }
+                onReady(resolved)
+            } catch (e: Exception) {
+                _userMessage.value = "Failed to prepare barcodes: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun notifyMessage(message: String) {
+        _userMessage.value = message
     }
 
     fun clearScannedBarcode() {

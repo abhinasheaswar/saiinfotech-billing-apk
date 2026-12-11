@@ -32,6 +32,10 @@ data class CompanySettings(
     val accountNumber: String = "1234567890",
     val ifscCode: String = "SBIN0001234",
     val branch: String = "Main Branch",
+    val upiEnabled: Boolean = true,
+    val upiId: String = "",
+    val upiName: String = "",
+    val upiQrPath: String? = null,
     val primaryColorHex: String = "#1976D2", // Default brand blue
     val secondaryColorHex: String = "#FF9800" // Default brand orange
 )

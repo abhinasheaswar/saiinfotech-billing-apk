@@ -261,6 +261,346 @@ object BillPrinterManager {
         }
     }
 
+    /**
+     * Prints one or more product barcode labels either directly to a configured Thermal printer
+     * (50MM / 58MM / 80MM over Bluetooth or TCP/IP) supporting ESC/POS Receipt Mode,
+     * CPCL Label Mode (Seznik 632-L58P default for gap stickers), and TSPL Label Mode,
+     * or via Android's System Print Manager as a formatted PDF.
+     */
+    suspend fun printBarcodeLabels(
+        context: Context,
+        labels: List<BarcodeLabelSpec>,
+        settings: CompanySettings?,
+        printer: PrinterConfig?,
+        paperSize: String = "58MM (2 inch)",
+        includePrice: Boolean = true,
+        includeBusinessName: Boolean = true,
+        thermalProtocol: ThermalBarcodeProtocol = ThermalBarcodeProtocol.ESC_POS,
+        stickerSize: StickerLabelSize = BarcodeLabelGenerator.DEFAULT_STICKER_SIZE
+    ): String {
+        if (labels.isEmpty()) {
+            throw IllegalArgumentException("No barcode labels selected to print.")
+        }
+        val businessName = settings?.businessName?.ifBlank { "SAI INFOTECH" } ?: "SAI INFOTECH"
+        val sizeLabel = formatPaperSizeLabel(paperSize)
+        val totalCopies = labels.sumOf { it.copies.coerceIn(1, 500) }
+        val docTitle = if (labels.size == 1) {
+            "Barcode_${labels.first().barcodeValue}"
+        } else {
+            "Barcodes_${labels.size}_Products"
+        }
+
+        if (printer == null) {
+            val pdfFile = withContext(Dispatchers.IO) {
+                BarcodeLabelGenerator.generateBarcodePdf(
+                    context = context,
+                    specs = labels,
+                    businessName = businessName,
+                    paperSize = sizeLabel,
+                    includePrice = includePrice,
+                    includeBusinessName = includeBusinessName
+                )
+            }
+            withContext(Dispatchers.Main) {
+                printPdfViaSystemPrintManager(context, pdfFile, docTitle, sizeLabel)
+            }
+            return "Opened print dialog ($sizeLabel) for $totalCopies barcode label(s)"
+        }
+
+        val effectiveSize = when {
+            isThermalPaperSize(paperSize) -> sizeLabel
+            isThermalPaperSize(printer.paperSize) -> formatPaperSizeLabel(printer.paperSize)
+            printer.type == PrinterType.BLUETOOTH || printer.type == PrinterType.IP -> "58MM (2 inch)"
+            else -> formatPaperSizeLabel(printer.paperSize)
+        }
+        val modeTag = when (thermalProtocol) {
+            ThermalBarcodeProtocol.ESC_POS -> "$effectiveSize ESC/POS"
+            ThermalBarcodeProtocol.CPCL -> "${stickerSize.label} CPCL"
+            ThermalBarcodeProtocol.TSPL -> "${stickerSize.label} TSPL"
+        }
+        return when (printer.type) {
+            PrinterType.WIFI -> {
+                if (isThermalPaperSize(effectiveSize) && printer.ipAddress.isNotBlank()) {
+                    val bytes = buildThermalBarcodePayload(
+                        labels = labels,
+                        businessName = businessName,
+                        paperSize = effectiveSize,
+                        printer = printer,
+                        includePrice = includePrice,
+                        includeBusinessName = includeBusinessName,
+                        thermalProtocol = thermalProtocol,
+                        stickerSize = stickerSize
+                    )
+                    sendOverTcpIp(printer.ipAddress, printer.port, bytes, printer.printerMode)
+                    "Printed $totalCopies barcode label(s) ($modeTag) to '${printer.name}'"
+                } else {
+                    val pdfFile = withContext(Dispatchers.IO) {
+                        BarcodeLabelGenerator.generateBarcodePdf(
+                            context = context,
+                            specs = labels,
+                            businessName = businessName,
+                            paperSize = sizeLabel,
+                            includePrice = includePrice,
+                            includeBusinessName = includeBusinessName
+                        )
+                    }
+                    withContext(Dispatchers.Main) {
+                        printPdfViaSystemPrintManager(context, pdfFile, docTitle, sizeLabel)
+                    }
+                    "Sent $totalCopies barcode label(s) ($sizeLabel) to '${printer.name}'"
+                }
+            }
+
+            PrinterType.IP -> {
+                if (printer.ipAddress.isBlank()) {
+                    throw IllegalArgumentException("IP address is missing for printer '${printer.name}'.")
+                }
+                val bytes = buildThermalBarcodePayload(
+                    labels = labels,
+                    businessName = businessName,
+                    paperSize = effectiveSize,
+                    printer = printer,
+                    includePrice = includePrice,
+                    includeBusinessName = includeBusinessName,
+                    thermalProtocol = thermalProtocol,
+                    stickerSize = stickerSize
+                )
+                sendOverTcpIp(printer.ipAddress, printer.port, bytes, printer.printerMode)
+                "Printed $totalCopies barcode label(s) ($modeTag) to '${printer.name}'"
+            }
+
+            PrinterType.BLUETOOTH -> {
+                if (printer.bluetoothMac.isBlank()) {
+                    throw IllegalArgumentException("Bluetooth MAC address is missing for '${printer.name}'.")
+                }
+                val bytes = buildThermalBarcodePayload(
+                    labels = labels,
+                    businessName = businessName,
+                    paperSize = effectiveSize,
+                    printer = printer,
+                    includePrice = includePrice,
+                    includeBusinessName = includeBusinessName,
+                    thermalProtocol = thermalProtocol,
+                    stickerSize = stickerSize
+                )
+                sendOverBluetooth(context, printer, bytes)
+                "Printed $totalCopies barcode label(s) ($modeTag) to '${printer.name}'"
+            }
+        }
+    }
+
+    private fun buildThermalBarcodePayload(
+        labels: List<BarcodeLabelSpec>,
+        businessName: String,
+        paperSize: String,
+        printer: PrinterConfig,
+        includePrice: Boolean,
+        includeBusinessName: Boolean,
+        thermalProtocol: ThermalBarcodeProtocol,
+        stickerSize: StickerLabelSize
+    ): ByteArray {
+        return when (thermalProtocol) {
+            ThermalBarcodeProtocol.ESC_POS -> buildEscPosBarcodePayload(
+                labels = labels,
+                businessName = businessName,
+                paperSize = paperSize,
+                printer = printer,
+                includePrice = includePrice,
+                includeBusinessName = includeBusinessName
+            )
+            ThermalBarcodeProtocol.CPCL -> buildCpclBarcodePayload(
+                labels = labels,
+                businessName = businessName,
+                stickerSize = stickerSize,
+                includePrice = includePrice,
+                includeBusinessName = includeBusinessName
+            )
+            ThermalBarcodeProtocol.TSPL -> buildTsplBarcodePayload(
+                labels = labels,
+                businessName = businessName,
+                stickerSize = stickerSize,
+                includePrice = includePrice,
+                includeBusinessName = includeBusinessName
+            )
+        }
+    }
+
+    private fun buildEscPosBarcodePayload(
+        labels: List<BarcodeLabelSpec>,
+        businessName: String,
+        paperSize: String,
+        printer: PrinterConfig,
+        includePrice: Boolean,
+        includeBusinessName: Boolean
+    ): ByteArray {
+        val widthPx = when {
+            is50mmPaperSize(paperSize) -> 360
+            is2InchPaperSize(paperSize) -> 384
+            else -> 576
+        }
+        val expanded = mutableListOf<BarcodeLabelSpec>()
+        labels.forEach { spec ->
+            val copies = spec.copies.coerceIn(1, 200)
+            repeat(copies) { expanded.add(spec.copy(copies = 1)) }
+        }
+
+        return buildReceiptBytes {
+            write(ESC_INIT)
+            write(ESC_ALIGN_CENTER)
+            expanded.forEachIndexed { idx, spec ->
+                val bmp = BarcodeLabelGenerator.renderThermalLabelBitmap(
+                    spec = spec,
+                    businessName = businessName,
+                    paperWidthPx = widthPx,
+                    includePrice = includePrice,
+                    includeBusinessName = includeBusinessName,
+                    drawCutLine = idx < expanded.lastIndex
+                )
+                try {
+                    write(encodeBitmapToGsV0Bands(bmp, bandHeight = 32, threshold = 165))
+                } finally {
+                    bmp.recycle()
+                }
+                if (idx < expanded.lastIndex) {
+                    writeln("")
+                }
+            }
+            applyFooterControls(printer)
+        }
+    }
+
+    /**
+     * CPCL label protocol (Seznik 632-L58P default for die-cut gap stickers in Label Mode).
+     * Uses raw binary CG graphics (1 = black, 0 = white), GAP-SENSE / FORM gap alignment, and copies.
+     */
+    private fun buildCpclBarcodePayload(
+        labels: List<BarcodeLabelSpec>,
+        businessName: String,
+        stickerSize: StickerLabelSize,
+        includePrice: Boolean,
+        includeBusinessName: Boolean
+    ): ByteArray {
+        val widthDots = stickerSize.widthDots203Dpi
+        val heightDots = stickerSize.heightDots203Dpi
+        val widthBytes = (widthDots + 7) / 8
+
+        val out = ByteArrayOutputStream()
+        labels.forEach { spec ->
+            val copies = spec.copies.coerceIn(1, 200)
+            val bmp = BarcodeLabelGenerator.renderFixedStickerBitmap(
+                spec = spec,
+                businessName = businessName,
+                widthPx = widthDots,
+                heightPx = heightDots,
+                includePrice = includePrice,
+                includeBusinessName = includeBusinessName
+            )
+            val rawBitmap = try {
+                encodeBitmapToRaw1Bit(bmp, invertForTspl = false, threshold = 165)
+            } finally {
+                bmp.recycle()
+            }
+            out.write("! 0 200 200 $heightDots $copies\r\n".toByteArray(Charsets.US_ASCII))
+            out.write("PAGE-WIDTH $widthDots\r\n".toByteArray(Charsets.US_ASCII))
+            out.write("GAP-SENSE\r\n".toByteArray(Charsets.US_ASCII))
+            out.write("CG $widthBytes $heightDots 0 0 ".toByteArray(Charsets.US_ASCII))
+            out.write(rawBitmap)
+            out.write("\r\nFORM\r\nPRINT\r\n".toByteArray(Charsets.US_ASCII))
+        }
+        return out.toByteArray()
+    }
+
+    /**
+     * TSPL2 label protocol (supported by Seznik 632-L58P in Label Mode).
+     * Uses BITMAP with inverted bit polarity (0 = black, 1 = white) and exact mm SIZE + GAP.
+     */
+    private fun buildTsplBarcodePayload(
+        labels: List<BarcodeLabelSpec>,
+        businessName: String,
+        stickerSize: StickerLabelSize,
+        includePrice: Boolean,
+        includeBusinessName: Boolean
+    ): ByteArray {
+        val widthDots = stickerSize.widthDots203Dpi
+        val heightDots = stickerSize.heightDots203Dpi
+        val widthBytes = (widthDots + 7) / 8
+
+        val out = ByteArrayOutputStream()
+        labels.forEach { spec ->
+            val copies = spec.copies.coerceIn(1, 200)
+            val bmp = BarcodeLabelGenerator.renderFixedStickerBitmap(
+                spec = spec,
+                businessName = businessName,
+                widthPx = widthDots,
+                heightPx = heightDots,
+                includePrice = includePrice,
+                includeBusinessName = includeBusinessName
+            )
+            val rawBitmap = try {
+                encodeBitmapToRaw1Bit(bmp, invertForTspl = true, threshold = 165)
+            } finally {
+                bmp.recycle()
+            }
+            val header = buildString {
+                append("SIZE ${stickerSize.widthMm} mm, ${stickerSize.heightMm} mm\r\n")
+                append("GAP ${stickerSize.gapMm} mm, 0 mm\r\n")
+                append("DIRECTION 1\r\n")
+                append("REFERENCE 0,0\r\n")
+                append("DENSITY 10\r\n")
+                append("CLS\r\n")
+                append("BITMAP 0,0,$widthBytes,$heightDots,0,")
+            }
+            out.write(header.toByteArray(Charsets.US_ASCII))
+            out.write(rawBitmap)
+            out.write("\r\nPRINT 1,$copies\r\n".toByteArray(Charsets.US_ASCII))
+        }
+        return out.toByteArray()
+    }
+
+    /**
+     * Packs an ARGB bitmap into raw 1-bit-per-pixel raster bytes.
+     * - CPCL / ESC-POS: 1 = black dot, 0 = white paper, right-edge padding = 0.
+     * - TSPL2:          0 = black dot, 1 = white paper, right-edge padding = 1.
+     */
+    internal fun encodeBitmapToRaw1Bit(
+        bitmap: Bitmap,
+        invertForTspl: Boolean,
+        threshold: Int = 165
+    ): ByteArray {
+        val width = bitmap.width
+        val height = bitmap.height
+        val widthBytes = (width + 7) / 8
+        val result = ByteArray(widthBytes * height)
+        val rowPixels = IntArray(width)
+        var outIndex = 0
+
+        for (y in 0 until height) {
+            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
+            for (bx in 0 until widthBytes) {
+                var byteVal = if (invertForTspl) 0xFF else 0x00
+                for (bit in 0 until 8) {
+                    val x = bx * 8 + bit
+                    if (x < width) {
+                        val c = rowPixels[x]
+                        val r = (c shr 16) and 0xFF
+                        val g = (c shr 8) and 0xFF
+                        val b = c and 0xFF
+                        val lum = (0.299 * r + 0.587 * g + 0.114 * b)
+                        val isBlack = lum < threshold
+                        val mask = 1 shl (7 - bit)
+                        if (invertForTspl) {
+                            if (isBlack) byteVal = byteVal and mask.inv()
+                        } else {
+                            if (isBlack) byteVal = byteVal or mask
+                        }
+                    }
+                }
+                result[outIndex++] = byteVal.toByte()
+            }
+        }
+        return result
+    }
+
     suspend fun testPrint(
         context: Context,
         printer: PrinterConfig,
@@ -348,7 +688,10 @@ object BillPrinterManager {
                 sgst = inv.sgstAmount,
                 igst = inv.igstAmount,
                 grandTotal = inv.grandTotal,
-                paymentMode = inv.paymentMode.ifBlank { "Cash" }
+                paymentMode = inv.paymentMode.ifBlank { "Cash" },
+                includeUpiQr = true,
+                upiAmount = inv.grandTotal,
+                upiNote = inv.invoiceNumber
             )
         } else {
             buildInvoiceEscPos(data, settings, printer)
@@ -389,7 +732,10 @@ object BillPrinterManager {
                 sgst = quo.sgstAmount,
                 igst = quo.igstAmount,
                 grandTotal = quo.grandTotal,
-                paymentMode = null
+                paymentMode = null,
+                includeUpiQr = true,
+                upiAmount = null,
+                upiNote = quo.quotationNumber
             )
         } else {
             buildQuotationEscPos(data, settings, printer)
@@ -425,7 +771,8 @@ object BillPrinterManager {
                 sgst = 0.0,
                 igst = 0.0,
                 grandTotal = 100.0,
-                paymentMode = "Cash"
+                paymentMode = "Cash",
+                includeUpiQr = false
             )
         } else {
             buildTestEscPos(printer, settings)
@@ -689,6 +1036,43 @@ object BillPrinterManager {
         writeln("")
     }
 
+    private fun ByteArrayOutputStream.writeUpiQrIfAvailable(
+        settings: CompanySettings?,
+        printer: PrinterConfig,
+        amount: Double?,
+        note: String?
+    ) {
+        if (!UpiQrHelper.hasUpiDisplayContent(settings) || settings == null) return
+        val headWidthPx = if (is2InchPaperSize(printer.paperSize)) 384 else 576
+        val qrDrawSize = if (is2InchPaperSize(printer.paperSize)) 200 else 240
+        write(ESC_ALIGN_CENTER)
+        writeln("Scan & Pay via UPI")
+        val rawQr = UpiQrHelper.resolveUpiQrBitmap(
+            settings = settings,
+            amount = amount,
+            note = note,
+            sizePx = qrDrawSize
+        )
+        if (rawQr != null) {
+            val canvasBmp = createBitmap(headWidthPx, qrDrawSize + 12, Bitmap.Config.ARGB_8888)
+            val c = Canvas(canvasBmp)
+            c.drawColor(Color.WHITE)
+            val qrLeft = (headWidthPx - qrDrawSize) / 2f
+            c.drawBitmap(
+                rawQr,
+                null,
+                RectF(qrLeft, 6f, qrLeft + qrDrawSize, 6f + qrDrawSize),
+                Paint().apply { isFilterBitmap = false }
+            )
+            rawQr.recycle()
+            write(encodeBitmapToGsV0Bands(canvasBmp, bandHeight = 32, threshold = 155))
+            canvasBmp.recycle()
+        }
+        if (settings.upiId.isNotBlank()) {
+            writeln("UPI: ${settings.upiId.trim()}")
+        }
+    }
+
     private fun buildInvoiceEscPos(
         data: InvoiceWithItems,
         settings: CompanySettings?,
@@ -777,6 +1161,7 @@ object BillPrinterManager {
             applyBaseFont(printer)
             writeln("Payment Mode")
             writeln("${inv.paymentMode.ifBlank { "Cash" }} : ${formatPlainAmount(inv.grandTotal)}")
+            writeUpiQrIfAvailable(settings, printer, amount = inv.grandTotal, note = inv.invoiceNumber)
             writeln(separator(width, '-'))
             writeln("Thank You")
             applyFooterControls(printer)
@@ -870,6 +1255,7 @@ object BillPrinterManager {
             writeln("Total : Rs.${formatPlainAmount(quo.grandTotal)}")
             write(ESC_BOLD_OFF)
             applyBaseFont(printer)
+            writeUpiQrIfAvailable(settings, printer, amount = null, note = quo.quotationNumber)
             writeln(separator(width, '-'))
             writeln("Thank You")
             applyFooterControls(printer)
@@ -943,7 +1329,10 @@ object BillPrinterManager {
         sgst: Double,
         igst: Double,
         grandTotal: Double,
-        paymentMode: String?
+        paymentMode: String?,
+        includeUpiQr: Boolean = true,
+        upiAmount: Double? = null,
+        upiNote: String? = null
     ): ByteArray {
         val is2Inch = is2InchPaperSize(printer.paperSize)
         val is50mm = is50mmPaperSize(printer.paperSize)
@@ -1066,8 +1455,9 @@ object BillPrinterManager {
         val businessEmail = settings?.email.orEmpty()
         val businessGstin = settings?.gstin.orEmpty()
 
+        val hasUpi = includeUpiQr && UpiQrHelper.hasUpiDisplayContent(settings)
         val lineH = base + 9f
-        val estimatedHeight = 900 + items.size * (lineH * 3.2f).roundToInt()
+        val estimatedHeight = 900 + (if (hasUpi) 340 else 0) + items.size * (lineH * 3.2f).roundToInt()
         val textBitmap = createBitmap(headWidthPx, estimatedHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(textBitmap)
         canvas.drawColor(Color.WHITE)
@@ -1213,6 +1603,40 @@ object BillPrinterManager {
             canvas.drawText("Payment Mode", centerX, y, centerRegularPaint)
             y += 8f + centerRegularPaint.textSize
             canvas.drawText("$paymentMode : ${formatPlainAmount(grandTotal)}", centerX, y, centerRegularPaint)
+        }
+
+        // 10b. Centered UPI QR & UPI ID (if configured in Settings)
+        if (hasUpi && settings != null) {
+            y += 14f
+            canvas.drawLine(leftX, y, rightX, y, dashedLinePaint)
+            y += 10f + metaBoldPaint.textSize
+            canvas.drawText("Scan & Pay via UPI", centerX, y, Paint(metaBoldPaint).apply { textAlign = Paint.Align.CENTER })
+            y += 10f
+
+            val qrDrawSize = if (is2Inch) 196f else 240f
+            val qrBitmap = UpiQrHelper.resolveUpiQrBitmap(
+                settings = settings,
+                amount = upiAmount,
+                note = upiNote,
+                sizePx = qrDrawSize.roundToInt()
+            )
+            if (qrBitmap != null) {
+                val qrLeft = centerX - (qrDrawSize / 2f)
+                canvas.drawBitmap(
+                    qrBitmap,
+                    null,
+                    RectF(qrLeft, y, qrLeft + qrDrawSize, y + qrDrawSize),
+                    Paint().apply { isFilterBitmap = false }
+                )
+                qrBitmap.recycle()
+                y += qrDrawSize + 8f
+            }
+            if (settings.upiId.isNotBlank()) {
+                wrapCanvasText("UPI: ${settings.upiId.trim()}", emailPaint, contentW).forEach { line ->
+                    y += emailPaint.textSize + 5f
+                    canvas.drawText(line, centerX, y, emailPaint)
+                }
+            }
         }
 
         // 11. Bottom Dashed Line + Centered Thank You

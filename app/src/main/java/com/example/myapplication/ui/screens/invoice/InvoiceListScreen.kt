@@ -22,11 +22,16 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -83,10 +88,13 @@ fun InvoiceListScreen(
     printerViewModel: PrinterViewModel,
     onNavigateToCreateBill: () -> Unit,
     onNavigateToBillDetail: (Long) -> Unit,
+    onOpenCart: () -> Unit = {},
+    onScanBarcodeToBill: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val invoices by viewModel.invoices.collectAsState()
+    val cartItems by viewModel.cartItems.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
     val printers by printerViewModel.printers.collectAsState()
@@ -95,6 +103,7 @@ fun InvoiceListScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var invoiceToCancel by remember { mutableStateOf<InvoiceWithItems?>(null) }
+    var invoiceToDelete by remember { mutableStateOf<InvoiceWithItems?>(null) }
     var invoiceToPrint by remember { mutableStateOf<InvoiceWithItems?>(null) }
     var showAddPrinterDialog by remember { mutableStateOf(false) }
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
@@ -120,6 +129,32 @@ fun InvoiceListScreen(
                     Column {
                         Text("Bills & Invoices", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         Text("Create GST Bills & Export PDF", color = SaiOrangeContainer, fontSize = 12.sp)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenCart) {
+                        BadgedBox(
+                            badge = {
+                                if (cartItems.isNotEmpty()) {
+                                    Badge(containerColor = SaiOrange, contentColor = Color.White) {
+                                        Text(cartItems.size.toString(), fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ShoppingCart,
+                                contentDescription = "Billing Cart",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                    IconButton(onClick = onScanBarcodeToBill) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = "Scan Barcode to Cart",
+                            tint = Color.White
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = SaiPrimaryBlue)
@@ -206,7 +241,8 @@ fun InvoiceListScreen(
                             onPrint = { invoiceToPrint = item },
                             onGeneratePdf = { viewModel.generateAndOpenPdf(context, item) },
                             onSharePdf = { viewModel.generateAndSharePdf(context, item) },
-                            onCancel = { invoiceToCancel = item }
+                            onCancel = { invoiceToCancel = item },
+                            onDelete = { invoiceToDelete = item }
                         )
                     }
                 }
@@ -233,6 +269,30 @@ fun InvoiceListScreen(
             },
             dismissButton = {
                 TextButton(onClick = { invoiceToCancel = null }) { Text("Keep") }
+            }
+        )
+    }
+
+    invoiceToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { invoiceToDelete = null },
+            title = { Text("Delete Bill Permanently", fontWeight = FontWeight.Bold, color = StockLowRed) },
+            text = {
+                Text(
+                    "Delete invoice ${target.invoice.invoiceNumber} permanently from this device, cloud database, and all synced devices?" +
+                        if (!target.invoice.isCancelled) "\n\nProduct stock and customer balance will be restored." else ""
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteInvoice(target.invoice.id)
+                    invoiceToDelete = null
+                }) {
+                    Text("Delete", color = StockLowRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { invoiceToDelete = null }) { Text("Cancel") }
             }
         )
     }
@@ -277,7 +337,8 @@ private fun InvoiceCard(
     onPrint: () -> Unit,
     onGeneratePdf: () -> Unit,
     onSharePdf: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val invoice = invoiceWithItems.invoice
     val (statusLabel, statusBg, statusColor) = when {
@@ -384,8 +445,11 @@ private fun InvoiceCard(
 
                 if (!invoice.isCancelled) {
                     IconButton(onClick = onCancel) {
-                        Icon(Icons.Default.Cancel, contentDescription = "Cancel Bill", tint = StockLowRed)
+                        Icon(Icons.Default.Cancel, contentDescription = "Cancel Bill", tint = StockLowOrange)
                     }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete Bill", tint = StockLowRed)
                 }
             }
         }

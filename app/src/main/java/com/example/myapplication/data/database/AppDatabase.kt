@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
         StockAdjustment::class,
         PrinterConfig::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -133,6 +133,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE company_settings ADD COLUMN upiEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE company_settings ADD COLUMN upiId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE company_settings ADD COLUMN upiName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE company_settings ADD COLUMN upiQrPath TEXT")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -140,7 +149,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(DatabaseCallback())
                     .build()

@@ -12,6 +12,7 @@ import com.example.myapplication.data.model.InvoiceWithItems
 import com.example.myapplication.data.model.PaymentStatus
 import com.example.myapplication.data.model.StateType
 import com.example.myapplication.data.repository.BillingRepository
+import com.example.myapplication.util.BarcodeLabelGenerator
 import com.example.myapplication.util.InvoicePdfGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,9 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 
 data class BillDraftItem(
@@ -43,15 +46,47 @@ data class BillDraftItem(
     fun lineTotal(): Double = taxableAmount + gstAmount()
 }
 
+data class BillDraftHeader(
+    val invoiceNumber: String = "",
+    val customerId: Long? = null,
+    val customerName: String = "",
+    val customerMobile: String = "",
+    val customerAddress: String = "",
+    val customerGstin: String = "",
+    val isGstBill: Boolean = true,
+    val stateType: StateType = StateType.INTRA_STATE,
+    val paymentMode: String = "Cash",
+    val amountPaidText: String = "",
+    val notes: String = ""
+)
+
+sealed interface BarcodeCartResult {
+    data class Added(
+        val product: Product,
+        val newQuantity: Double,
+        val scannedCode: String
+    ) : BarcodeCartResult
+
+    data class NotFound(val scannedCode: String) : BarcodeCartResult
+}
+
 class InvoiceViewModel(
     private val repository: BillingRepository
 ) : ViewModel() {
+
+    private val nextCartLocalId = AtomicLong(1L)
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+
+    private val _cartItems = MutableStateFlow<List<BillDraftItem>>(emptyList())
+    val cartItems: StateFlow<List<BillDraftItem>> = _cartItems.asStateFlow()
+
+    private val _draftHeader = MutableStateFlow(BillDraftHeader())
+    val draftHeader: StateFlow<BillDraftHeader> = _draftHeader.asStateFlow()
 
     val invoices: StateFlow<List<InvoiceWithItems>> = combine(
         repository.getAllInvoicesWithItems(),
@@ -79,6 +114,131 @@ class InvoiceViewModel(
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
     }
+
+    fun updateDraftHeader(transform: (BillDraftHeader) -> BillDraftHeader) {
+        _draftHeader.update(transform)
+    }
+
+    fun addProductToCart(product: Product, quantity: Double = 1.0): Double {
+        val safeQty = if (quantity > 0.0) quantity else 1.0
+        var resultingQty = safeQty
+        _cartItems.update { current ->
+            val existingIndex = current.indexOfFirst { it.productId != null && it.productId == product.id }
+            if (existingIndex >= 0) {
+                val existing = current[existingIndex]
+                resultingQty = existing.quantity + safeQty
+                current.toMutableList().apply {
+                    this[existingIndex] = existing.copy(quantity = resultingQty)
+                }
+            } else {
+                resultingQty = safeQty
+                current + BillDraftItem(
+                    localId = nextCartLocalId.getAndIncrement(),
+                    productId = product.id,
+                    productName = product.name,
+                    hsnCode = product.hsn,
+                    quantity = safeQty,
+                    rate = product.sellingPrice,
+                    discountAmount = 0.0,
+                    gstRate = product.gstRate
+                )
+            }
+        }
+        return resultingQty
+    }
+
+    fun decrementCartProduct(productId: Long) {
+        _cartItems.update { current ->
+            val index = current.indexOfFirst { it.productId == productId }
+            if (index < 0) return@update current
+            val existing = current[index]
+            val mutable = current.toMutableList()
+            if (existing.quantity <= 1.0) {
+                mutable.removeAt(index)
+            } else {
+                mutable[index] = existing.copy(quantity = existing.quantity - 1.0)
+            }
+            mutable
+        }
+    }
+
+    fun addOrMergeCustomItemToCart(
+        product: Product,
+        hsn: String,
+        qty: Double,
+        rate: Double,
+        discount: Double,
+        gstRate: Double
+    ) {
+        _cartItems.update { current ->
+            val existingIndex = current.indexOfFirst { it.productId != null && it.productId == product.id }
+            if (existingIndex >= 0) {
+                val existing = current[existingIndex]
+                current.toMutableList().apply {
+                    this[existingIndex] = existing.copy(
+                        quantity = existing.quantity + qty,
+                        rate = if (rate > 0.0) rate else existing.rate,
+                        discountAmount = existing.discountAmount + discount
+                    )
+                }
+            } else {
+                current + BillDraftItem(
+                    localId = nextCartLocalId.getAndIncrement(),
+                    productId = product.id,
+                    productName = product.name,
+                    hsnCode = hsn.ifBlank { product.hsn },
+                    quantity = qty,
+                    rate = if (rate > 0.0) rate else product.sellingPrice,
+                    discountAmount = discount,
+                    gstRate = gstRate
+                )
+            }
+        }
+    }
+
+    fun updateCartItem(localId: Long, updated: BillDraftItem) {
+        _cartItems.update { current ->
+            current.map { if (it.localId == localId) updated else it }
+        }
+    }
+
+    fun removeCartItem(localId: Long) {
+        _cartItems.update { current -> current.filterNot { it.localId == localId } }
+    }
+
+    fun clearCart() {
+        _cartItems.value = emptyList()
+    }
+
+    fun resetBillDraft() {
+        _cartItems.value = emptyList()
+        _draftHeader.value = BillDraftHeader()
+    }
+
+    suspend fun addProductByBarcodeToCart(rawCode: String): BarcodeCartResult =
+        withContext(Dispatchers.IO) {
+            val clean = rawCode.trim()
+            if (clean.isBlank()) return@withContext BarcodeCartResult.NotFound("")
+
+            val directMatch = repository.getProductByBarcode(clean)
+            val matched = directMatch ?: products.value.firstOrNull { product ->
+                product.barcode?.trim().equals(clean, ignoreCase = true) ||
+                    BarcodeLabelGenerator.resolveOrGenerateBarcode(product).equals(clean, ignoreCase = true)
+            } ?: products.value.firstOrNull { product ->
+                product.name.trim().equals(clean, ignoreCase = true)
+            }
+
+            if (matched != null) {
+                val newQty = addProductToCart(matched, 1.0)
+                BarcodeCartResult.Added(
+                    product = matched,
+                    newQuantity = newQty,
+                    scannedCode = clean
+                )
+            } else {
+                BarcodeCartResult.NotFound(clean)
+            }
+        }
 
     suspend fun getNextInvoiceNumber(): String = repository.generateNextInvoiceNumber()
 
@@ -244,6 +404,7 @@ class InvoiceViewModel(
                         items = invoiceItems.map { it.copy(invoiceId = savedId) }
                     )
 
+                resetBillDraft()
                 _userMessage.value = "Bill $finalNumber saved!"
                 onSaved(savedWithItems)
             } catch (e: Exception) {
@@ -259,6 +420,18 @@ class InvoiceViewModel(
                 _userMessage.value = "Bill cancelled and stock restored."
             } catch (e: Exception) {
                 _userMessage.value = "Error cancelling bill: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun deleteInvoice(invoiceId: Long, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                repository.deleteInvoice(invoiceId)
+                _userMessage.value = "Bill deleted from device & cloud."
+                onDeleted()
+            } catch (e: Exception) {
+                _userMessage.value = "Error deleting bill: ${e.localizedMessage}"
             }
         }
     }

@@ -3,6 +3,9 @@
     <files-path
         name="invoices"
         path="invoices/" />
+    <files-path
+        name="barcodes"
+        path="barcodes/" />
     <cache-path
         name="cache_invoices"
         path="invoices/" />

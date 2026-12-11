@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,6 +42,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
@@ -74,9 +77,11 @@ import com.example.myapplication.ui.components.SelectPrinterDialog
 import com.example.myapplication.ui.theme.SaiOrange
 import com.example.myapplication.ui.theme.SaiOrangeContainer
 import com.example.myapplication.ui.theme.SaiPrimaryBlue
+import com.example.myapplication.ui.theme.StockLowRed
 import com.example.myapplication.ui.viewmodel.InvoiceViewModel
 import com.example.myapplication.ui.viewmodel.PrinterViewModel
 import com.example.myapplication.util.BillingFormatUtils
+import com.example.myapplication.util.UpiQrHelper
 import java.io.File
 import kotlin.math.max
 
@@ -106,6 +111,7 @@ fun InvoiceDetailScreen(
     var invoiceWithItems by remember(invoiceId) { mutableStateOf<InvoiceWithItems?>(null) }
     var showPrinterPicker by remember { mutableStateOf(false) }
     var showAddPrinterDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(invoiceId) {
         invoiceWithItems = viewModel.getInvoiceWithItems(invoiceId)
@@ -139,7 +145,7 @@ fun InvoiceDetailScreen(
                     Column {
                         Text("Bill Details", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                         Text(
-                            text = invoiceWithItems?.invoice?.invoiceNumber ?: "GST Invoice",
+                            text = invoiceWithItems?.invoice?.invoiceNumber ?: "Invoice",
                             color = SaiOrangeContainer,
                             fontSize = 12.sp
                         )
@@ -160,6 +166,9 @@ fun InvoiceDetailScreen(
                         }
                         IconButton(onClick = { viewModel.generateAndSharePdf(context, data) }) {
                             Icon(Icons.Default.Share, contentDescription = "Share PDF", tint = Color.White)
+                        }
+                        IconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete Bill", tint = Color.White)
                         }
                     }
                 },
@@ -232,6 +241,20 @@ fun InvoiceDetailScreen(
             val items = data.items
             val taxableSubTotal = max(0.0, inv.subTotal - inv.totalDiscount)
             val uniformRate = BillingFormatUtils.uniformGstRate(items.map { it.gstRate })
+            val hasGst = (inv.cgstAmount + inv.sgstAmount + inv.igstAmount) > 0.001 || items.any { it.gstRate > 0.0 }
+            val hasUpi = UpiQrHelper.hasUpiDisplayContent(settings)
+            val upiQrBitmap = remember(settings, inv.grandTotal, inv.invoiceNumber) {
+                if (hasUpi) {
+                    UpiQrHelper.resolveUpiQrBitmap(
+                        settings = settings,
+                        amount = inv.grandTotal,
+                        note = inv.invoiceNumber,
+                        sizePx = 320
+                    )
+                } else {
+                    null
+                }
+            }
 
             Column(
                 modifier = Modifier
@@ -252,7 +275,7 @@ fun InvoiceDetailScreen(
                             .fillMaxWidth()
                             .padding(16.dp)
                     ) {
-                        // 1. Header: Logo + Company Details | GST INVOICE Meta
+                        // 1. Header: Logo + Company Details | INVOICE Meta
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top
@@ -285,7 +308,11 @@ fun InvoiceDetailScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(0.95f)) {
                                 Text(
-                                    text = if (inv.isCancelled) "CANCELLED" else "GST INVOICE",
+                                    text = when {
+                                        inv.isCancelled -> "CANCELLED"
+                                        hasGst -> "GST INVOICE"
+                                        else -> "INVOICE"
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp,
                                     color = BillTextDark
@@ -325,7 +352,9 @@ fun InvoiceDetailScreen(
                         if (inv.customerMobile.isNotBlank()) {
                             Text("Phone: ${inv.customerMobile}", fontSize = 10.sp, color = BillTextBody)
                         }
-                        Text("GSTIN: ${inv.customerGstin}", fontSize = 10.sp, color = BillTextBody)
+                        if (inv.customerGstin.isNotBlank()) {
+                            Text("GSTIN: ${inv.customerGstin}", fontSize = 10.sp, color = BillTextBody)
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -389,13 +418,15 @@ fun InvoiceDetailScreen(
                                 if (inv.totalDiscount > 0.0) {
                                     BillTotalRow("Discount", "- ${BillingFormatUtils.formatIndianCurrency(inv.totalDiscount)}")
                                 }
-                                if (inv.stateType == StateType.INTRA_STATE) {
-                                    val halfLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it / 2.0)})" }.orEmpty()
-                                    BillTotalRow("CGST$halfLabel", BillingFormatUtils.formatIndianCurrency(inv.cgstAmount))
-                                    BillTotalRow("SGST$halfLabel", BillingFormatUtils.formatIndianCurrency(inv.sgstAmount))
-                                } else {
-                                    val igstLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it)})" }.orEmpty()
-                                    BillTotalRow("IGST$igstLabel", BillingFormatUtils.formatIndianCurrency(inv.igstAmount))
+                                if (hasGst) {
+                                    if (inv.stateType == StateType.INTRA_STATE) {
+                                        val halfLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it / 2.0)})" }.orEmpty()
+                                        BillTotalRow("CGST$halfLabel", BillingFormatUtils.formatIndianCurrency(inv.cgstAmount))
+                                        BillTotalRow("SGST$halfLabel", BillingFormatUtils.formatIndianCurrency(inv.sgstAmount))
+                                    } else {
+                                        val igstLabel = uniformRate?.let { " (${BillingFormatUtils.formatRatePercent(it)})" }.orEmpty()
+                                        BillTotalRow("IGST$igstLabel", BillingFormatUtils.formatIndianCurrency(inv.igstAmount))
+                                    }
                                 }
                                 HorizontalDivider(color = BillDividerBrown, thickness = 1.2.dp)
                                 BillTotalRow(
@@ -422,6 +453,51 @@ fun InvoiceDetailScreen(
                             fontSize = 11.sp,
                             color = BillTextDark
                         )
+
+                        if (hasUpi && settings != null) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
+                                    .border(0.8.dp, BillTableBorder, RoundedCornerShape(8.dp))
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (upiQrBitmap != null) {
+                                    Image(
+                                        bitmap = upiQrBitmap.asImageBitmap(),
+                                        contentDescription = "UPI Payment QR",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .size(76.dp)
+                                            .background(Color.White, RoundedCornerShape(4.dp))
+                                            .padding(3.dp)
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = "Scan & Pay via UPI",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = BillTextDark
+                                    )
+                                    if (settings?.upiId?.isNotBlank() == true) {
+                                        Text(
+                                            text = "UPI ID: ${settings?.upiId?.trim()}",
+                                            fontSize = 10.sp,
+                                            color = BillTextBody
+                                        )
+                                    }
+                                    Text(
+                                        text = "Payee: ${UpiQrHelper.resolvePayeeName(settings)}",
+                                        fontSize = 9.5.sp,
+                                        color = BillTextBody
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(18.dp))
 
@@ -487,6 +563,35 @@ fun InvoiceDetailScreen(
                     showAddPrinterDialog = true
                 },
                 onDismiss = { showPrinterPicker = false }
+            )
+        }
+    }
+
+    if (showDeleteConfirm) {
+        val currentData = invoiceWithItems
+        if (currentData != null) {
+            AlertDialog(
+                onDismissRequest = { showDeleteConfirm = false },
+                title = { Text("Delete Bill Permanently", fontWeight = FontWeight.Bold, color = StockLowRed) },
+                text = {
+                    Text(
+                        "Delete invoice ${currentData.invoice.invoiceNumber} permanently from this device, cloud database, and all synced devices?" +
+                            if (!currentData.invoice.isCancelled) "\n\nProduct stock and customer balance will be restored." else ""
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDeleteConfirm = false
+                        viewModel.deleteInvoice(currentData.invoice.id) {
+                            onNavigateBack()
+                        }
+                    }) {
+                        Text("Delete", color = StockLowRed, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+                }
             )
         }
     }

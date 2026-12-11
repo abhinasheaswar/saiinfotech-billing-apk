@@ -32,10 +32,12 @@ import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,7 +66,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,11 +108,15 @@ fun CreateInvoiceScreen(
     printerViewModel: PrinterViewModel,
     onNavigateBack: () -> Unit,
     onViewBillDetails: (Long) -> Unit,
+    onScanBarcodeToBill: () -> Unit = {},
+    onOpenBillingCart: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val products by viewModel.products.collectAsState()
     val customers by viewModel.customers.collectAsState()
+    val draftItems by viewModel.cartItems.collectAsState()
+    val draftHeader by viewModel.draftHeader.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
     val printers by printerViewModel.printers.collectAsState()
     val defaultPrinter by printerViewModel.defaultPrinter.collectAsState()
@@ -119,24 +124,22 @@ fun CreateInvoiceScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var invoiceNumber by remember { mutableStateOf("") }
-    var selectedCustomerId by remember { mutableStateOf<Long?>(null) }
-    var customerName by remember { mutableStateOf("") }
-    var customerMobile by remember { mutableStateOf("") }
-    var customerAddress by remember { mutableStateOf("") }
-    var customerGstin by remember { mutableStateOf("") }
-    var stateType by remember { mutableStateOf(StateType.INTRA_STATE) }
-    var paymentMode by remember { mutableStateOf("Cash") }
-    var amountPaidText by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
+    val invoiceNumber = draftHeader.invoiceNumber
+    val selectedCustomerId = draftHeader.customerId
+    val customerName = draftHeader.customerName
+    val customerMobile = draftHeader.customerMobile
+    val customerAddress = draftHeader.customerAddress
+    val customerGstin = draftHeader.customerGstin
+    val isGstBill = draftHeader.isGstBill
+    val stateType = draftHeader.stateType
+    val paymentMode = draftHeader.paymentMode
+    val amountPaidText = draftHeader.amountPaidText
+    val notes = draftHeader.notes
 
     var selectedPrinter by remember { mutableStateOf<PrinterConfig?>(null) }
     var printerSelectionInitialized by remember { mutableStateOf(false) }
     var showPrinterPicker by remember { mutableStateOf(false) }
     var showAddPrinterDialog by remember { mutableStateOf(false) }
-
-    var nextLocalId by remember { mutableLongStateOf(1L) }
-    val draftItems = remember { mutableStateListOf<BillDraftItem>() }
 
     var showCustomerPicker by remember { mutableStateOf(false) }
     var showAddCustomerDialog by remember { mutableStateOf(false) }
@@ -152,9 +155,12 @@ fun CreateInvoiceScreen(
 
     val paymentModes = listOf("Cash", "UPI", "Card", "Bank Transfer", "Credit")
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(invoiceNumber) {
         if (invoiceNumber.isBlank()) {
-            invoiceNumber = viewModel.getNextInvoiceNumber()
+            val generated = viewModel.getNextInvoiceNumber()
+            viewModel.updateDraftHeader {
+                if (it.invoiceNumber.isBlank()) it.copy(invoiceNumber = generated) else it
+            }
         }
     }
 
@@ -174,10 +180,14 @@ fun CreateInvoiceScreen(
         val matched = viewModel.findCustomerByPhone(customerMobile)
         isLookingUpPhone = false
         if (matched != null) {
-            selectedCustomerId = matched.id
-            customerName = matched.name
-            customerAddress = matched.address
-            customerGstin = matched.gstin
+            viewModel.updateDraftHeader {
+                it.copy(
+                    customerId = matched.id,
+                    customerName = matched.name,
+                    customerAddress = matched.address,
+                    customerGstin = matched.gstin
+                )
+            }
             autoFilledCustomerName = matched.name
             lastAutoFilledDigits = digits
         } else {
@@ -218,12 +228,17 @@ fun CreateInvoiceScreen(
         }
     }
 
-    val subTotal = draftItems.sumOf { it.quantity * it.rate }
-    val totalDiscount = draftItems.sumOf { it.discountAmount.coerceIn(0.0, it.quantity * it.rate) }
-    val totalTax = draftItems.sumOf { it.gstAmount() }
-    val cgst = if (stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
-    val sgst = if (stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
-    val igst = if (stateType == StateType.INTER_STATE) totalTax else 0.0
+    val effectiveDraftItems = if (isGstBill) {
+        draftItems
+    } else {
+        draftItems.map { it.copy(gstRate = 0.0) }
+    }
+    val subTotal = effectiveDraftItems.sumOf { it.quantity * it.rate }
+    val totalDiscount = effectiveDraftItems.sumOf { it.discountAmount.coerceIn(0.0, it.quantity * it.rate) }
+    val totalTax = if (isGstBill) effectiveDraftItems.sumOf { it.gstAmount() } else 0.0
+    val cgst = if (isGstBill && stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
+    val sgst = if (isGstBill && stateType == StateType.INTRA_STATE) totalTax / 2.0 else 0.0
+    val igst = if (isGstBill && stateType == StateType.INTER_STATE) totalTax else 0.0
     val grandTotal = max(0.0, subTotal - totalDiscount) + totalTax
 
     fun submitBill(openPdfImmediately: Boolean, printImmediately: Boolean = false) {
@@ -236,7 +251,7 @@ fun CreateInvoiceScreen(
             customerAddress = customerAddress,
             customerGstin = customerGstin,
             stateType = stateType,
-            draftItems = draftItems.toList(),
+            draftItems = effectiveDraftItems,
             amountPaid = paid,
             paymentMode = paymentMode,
             notes = notes
@@ -270,6 +285,14 @@ fun CreateInvoiceScreen(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenBillingCart) {
+                        Icon(Icons.Default.ShoppingCart, contentDescription = "Billing Cart", tint = Color.White)
+                    }
+                    IconButton(onClick = onScanBarcodeToBill) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan Barcode", tint = SaiOrange)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = SaiPrimaryBlue)
@@ -330,7 +353,7 @@ fun CreateInvoiceScreen(
 
                     OutlinedTextField(
                         value = invoiceNumber,
-                        onValueChange = { invoiceNumber = it },
+                        onValueChange = { newVal -> viewModel.updateDraftHeader { it.copy(invoiceNumber = newVal) } },
                         label = { Text("Invoice Number") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -338,12 +361,17 @@ fun CreateInvoiceScreen(
 
                     OutlinedTextField(
                         value = customerMobile,
-                        onValueChange = {
-                            customerMobile = it
-                            val digits = TextAutoCorrector.normalizePhoneDigits(it)
-                            if (digits != lastAutoFilledDigits) {
-                                selectedCustomerId = null
+                        onValueChange = { newVal ->
+                            val digits = TextAutoCorrector.normalizePhoneDigits(newVal)
+                            val resetId = digits != lastAutoFilledDigits
+                            if (resetId) {
                                 autoFilledCustomerName = null
+                            }
+                            viewModel.updateDraftHeader {
+                                it.copy(
+                                    customerMobile = newVal,
+                                    customerId = if (resetId) null else it.customerId
+                                )
                             }
                         },
                         label = { Text("Customer Phone (auto-fills details from DB)") },
@@ -396,11 +424,15 @@ fun CreateInvoiceScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                selectedCustomerId = suggested.id
-                                                customerName = suggested.name
-                                                customerMobile = suggested.mobile
-                                                customerAddress = suggested.address
-                                                customerGstin = suggested.gstin
+                                                viewModel.updateDraftHeader {
+                                                    it.copy(
+                                                        customerId = suggested.id,
+                                                        customerName = suggested.name,
+                                                        customerMobile = suggested.mobile,
+                                                        customerAddress = suggested.address,
+                                                        customerGstin = suggested.gstin
+                                                    )
+                                                }
                                                 autoFilledCustomerName = suggested.name
                                                 lastAutoFilledDigits = TextAutoCorrector.normalizePhoneDigits(suggested.mobile)
                                             }
@@ -423,9 +455,8 @@ fun CreateInvoiceScreen(
 
                     OutlinedTextField(
                         value = customerName,
-                        onValueChange = {
-                            customerName = it
-                            selectedCustomerId = null
+                        onValueChange = { newVal ->
+                            viewModel.updateDraftHeader { it.copy(customerName = newVal, customerId = null) }
                         },
                         label = { Text("Customer Name (blank = Walk-in)") },
                         keyboardOptions = KeyboardOptions(
@@ -438,7 +469,7 @@ fun CreateInvoiceScreen(
 
                     OutlinedTextField(
                         value = customerAddress,
-                        onValueChange = { customerAddress = it },
+                        onValueChange = { newVal -> viewModel.updateDraftHeader { it.copy(customerAddress = newVal) } },
                         label = { Text("Customer Address") },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
@@ -450,31 +481,57 @@ fun CreateInvoiceScreen(
 
                     OutlinedTextField(
                         value = customerGstin,
-                        onValueChange = { customerGstin = it.uppercase(Locale.US) },
+                        onValueChange = { newVal ->
+                            viewModel.updateDraftHeader { it.copy(customerGstin = newVal.uppercase(Locale.US)) }
+                        },
                         label = { Text("Customer GSTIN (optional)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    Text("Bill Type", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SaiPrimaryBlue)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = stateType == StateType.INTRA_STATE,
-                            onClick = { stateType = StateType.INTRA_STATE },
-                            label = { Text("Intra-State (CGST+SGST)") },
+                            selected = isGstBill,
+                            onClick = { viewModel.updateDraftHeader { it.copy(isGstBill = true) } },
+                            label = { Text("GST Bill") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = SaiPrimaryBlue,
                                 selectedLabelColor = Color.White
                             )
                         )
                         FilterChip(
-                            selected = stateType == StateType.INTER_STATE,
-                            onClick = { stateType = StateType.INTER_STATE },
-                            label = { Text("Inter-State (IGST)") },
+                            selected = !isGstBill,
+                            onClick = { viewModel.updateDraftHeader { it.copy(isGstBill = false) } },
+                            label = { Text("Non-GST Bill") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SaiPrimaryBlue,
+                                selectedContainerColor = SaiOrange,
                                 selectedLabelColor = Color.White
                             )
                         )
+                    }
+
+                    if (isGstBill) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = stateType == StateType.INTRA_STATE,
+                                onClick = { viewModel.updateDraftHeader { it.copy(stateType = StateType.INTRA_STATE) } },
+                                label = { Text("Intra-State (CGST+SGST)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SaiPrimaryBlue,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                            FilterChip(
+                                selected = stateType == StateType.INTER_STATE,
+                                onClick = { viewModel.updateDraftHeader { it.copy(stateType = StateType.INTER_STATE) } },
+                                label = { Text("Inter-State (IGST)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SaiPrimaryBlue,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -491,7 +548,7 @@ fun CreateInvoiceScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Bill Items (${draftItems.size})",
+                        text = "Bill Items / Cart (${draftItems.size})",
                         fontWeight = FontWeight.Bold,
                         color = SaiPrimaryBlue,
                         fontSize = 15.sp
@@ -502,14 +559,39 @@ fun CreateInvoiceScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { showProductPicker = true },
+                            onClick = onOpenBillingCart,
                             colors = ButtonDefaults.buttonColors(containerColor = SaiPrimaryBlue),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                            Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add Product", color = Color.White, fontSize = 13.sp)
+                            Text("Cart Picker", color = Color.White, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = onScanBarcodeToBill,
+                            colors = ButtonDefaults.buttonColors(containerColor = SaiOrange),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Scan Barcode", color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showProductPicker = true },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp), tint = SaiPrimaryBlue)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Quick Pick", color = SaiPrimaryBlue, fontSize = 13.sp)
                         }
                         OutlinedButton(
                             onClick = {
@@ -527,7 +609,7 @@ fun CreateInvoiceScreen(
 
                     if (draftItems.isEmpty()) {
                         Text(
-                            text = "No items added yet. Tap 'Add Product' or 'Custom Item'.",
+                            text = "No items added yet. Use 'Cart Picker', 'Scan Barcode', 'Quick Pick', or 'Custom Item'.",
                             color = Color.Gray,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 8.dp)
@@ -536,8 +618,9 @@ fun CreateInvoiceScreen(
                         draftItems.forEachIndexed { index, item ->
                             BillDraftItemRow(
                                 item = item,
-                                onUpdate = { updated -> draftItems[index] = updated },
-                                onRemove = { draftItems.removeAt(index) }
+                                isGstBill = isGstBill,
+                                onUpdate = { updated -> viewModel.updateCartItem(item.localId, updated) },
+                                onRemove = { viewModel.removeCartItem(item.localId) }
                             )
                             if (index < draftItems.lastIndex) {
                                 HorizontalDivider(color = Color.LightGray.copy(alpha = 0.4f))
@@ -558,17 +641,24 @@ fun CreateInvoiceScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Tax & Payment Summary", fontWeight = FontWeight.Bold, color = SaiPrimaryBlue, fontSize = 15.sp)
+                    Text(
+                        text = if (isGstBill) "Tax & Payment Summary" else "Bill & Payment Summary",
+                        fontWeight = FontWeight.Bold,
+                        color = SaiPrimaryBlue,
+                        fontSize = 15.sp
+                    )
 
                     SummaryLine("Sub Total", subTotal)
                     if (totalDiscount > 0.0) {
                         SummaryLine("Discount", -totalDiscount)
                     }
-                    if (stateType == StateType.INTRA_STATE) {
-                        SummaryLine("CGST", cgst)
-                        SummaryLine("SGST", sgst)
-                    } else {
-                        SummaryLine("IGST", igst)
+                    if (isGstBill) {
+                        if (stateType == StateType.INTRA_STATE) {
+                            SummaryLine("CGST", cgst)
+                            SummaryLine("SGST", sgst)
+                        } else {
+                            SummaryLine("IGST", igst)
+                        }
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -594,9 +684,11 @@ fun CreateInvoiceScreen(
                             FilterChip(
                                 selected = paymentMode == mode,
                                 onClick = {
-                                    paymentMode = mode
-                                    if (mode == "Credit") {
-                                        amountPaidText = "0"
+                                    viewModel.updateDraftHeader {
+                                        it.copy(
+                                            paymentMode = mode,
+                                            amountPaidText = if (mode == "Credit") "0" else it.amountPaidText
+                                        )
                                     }
                                 },
                                 label = { Text(mode) },
@@ -610,7 +702,7 @@ fun CreateInvoiceScreen(
 
                     OutlinedTextField(
                         value = amountPaidText,
-                        onValueChange = { amountPaidText = it },
+                        onValueChange = { newVal -> viewModel.updateDraftHeader { it.copy(amountPaidText = newVal) } },
                         label = { Text("Amount Paid (₹) (blank = Full Paid)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -619,13 +711,16 @@ fun CreateInvoiceScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { amountPaidText = String.format(Locale.US, "%.2f", grandTotal) },
+                            onClick = {
+                                val full = String.format(Locale.US, "%.2f", grandTotal)
+                                viewModel.updateDraftHeader { it.copy(amountPaidText = full) }
+                            },
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text("Full Paid", fontSize = 12.sp)
                         }
                         OutlinedButton(
-                            onClick = { amountPaidText = "0" },
+                            onClick = { viewModel.updateDraftHeader { it.copy(amountPaidText = "0") } },
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text("Unpaid (Credit)", fontSize = 12.sp)
@@ -634,7 +729,7 @@ fun CreateInvoiceScreen(
 
                     OutlinedTextField(
                         value = notes,
-                        onValueChange = { notes = it },
+                        onValueChange = { newVal -> viewModel.updateDraftHeader { it.copy(notes = newVal) } },
                         label = { Text("Notes (optional)") },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -700,11 +795,15 @@ fun CreateInvoiceScreen(
             customers = customers,
             onDismiss = { showCustomerPicker = false },
             onSelect = { customer ->
-                selectedCustomerId = customer.id
-                customerName = customer.name
-                customerMobile = customer.mobile
-                customerAddress = customer.address
-                customerGstin = customer.gstin
+                viewModel.updateDraftHeader {
+                    it.copy(
+                        customerId = customer.id,
+                        customerName = customer.name,
+                        customerMobile = customer.mobile,
+                        customerAddress = customer.address,
+                        customerGstin = customer.gstin
+                    )
+                }
                 showCustomerPicker = false
             },
             onAddNewCustomer = { searchText ->
@@ -721,11 +820,15 @@ fun CreateInvoiceScreen(
             onDismiss = { showAddCustomerDialog = false },
             onSave = { name, mobile, address, gstin ->
                 viewModel.addNewCustomer(name, mobile, address, gstin) { savedCustomer ->
-                    selectedCustomerId = savedCustomer.id
-                    customerName = savedCustomer.name
-                    customerMobile = savedCustomer.mobile
-                    customerAddress = savedCustomer.address
-                    customerGstin = savedCustomer.gstin
+                    viewModel.updateDraftHeader {
+                        it.copy(
+                            customerId = savedCustomer.id,
+                            customerName = savedCustomer.name,
+                            customerMobile = savedCustomer.mobile,
+                            customerAddress = savedCustomer.address,
+                            customerGstin = savedCustomer.gstin
+                        )
+                    }
                     showAddCustomerDialog = false
                 }
             }
@@ -737,24 +840,7 @@ fun CreateInvoiceScreen(
             products = products,
             onDismiss = { showProductPicker = false },
             onSelect = { product ->
-                val existingIndex = draftItems.indexOfFirst { it.productId != null && it.productId == product.id }
-                if (existingIndex >= 0) {
-                    val existing = draftItems[existingIndex]
-                    draftItems[existingIndex] = existing.copy(quantity = existing.quantity + 1.0)
-                } else {
-                    draftItems.add(
-                        BillDraftItem(
-                            localId = nextLocalId++,
-                            productId = product.id,
-                            productName = product.name,
-                            hsnCode = product.hsn,
-                            quantity = 1.0,
-                            rate = product.sellingPrice,
-                            discountAmount = 0.0,
-                            gstRate = product.gstRate
-                        )
-                    )
-                }
+                viewModel.addProductToCart(product, 1.0)
                 showProductPicker = false
             },
             onCreateNewProduct = { queryName ->
@@ -781,28 +867,14 @@ fun CreateInvoiceScreen(
                     gstRate = gst,
                     initialStock = openingStock
                 ) { resolvedProduct, _ ->
-                    val existingIndex = draftItems.indexOfFirst { it.productId != null && it.productId == resolvedProduct.id }
-                    if (existingIndex >= 0) {
-                        val existing = draftItems[existingIndex]
-                        draftItems[existingIndex] = existing.copy(
-                            quantity = existing.quantity + qty,
-                            rate = if (rate > 0.0) rate else existing.rate,
-                            discountAmount = existing.discountAmount + disc
-                        )
-                    } else {
-                        draftItems.add(
-                            BillDraftItem(
-                                localId = nextLocalId++,
-                                productId = resolvedProduct.id,
-                                productName = resolvedProduct.name,
-                                hsnCode = hsn.ifBlank { resolvedProduct.hsn },
-                                quantity = qty,
-                                rate = if (rate > 0.0) rate else resolvedProduct.sellingPrice,
-                                discountAmount = disc,
-                                gstRate = gst
-                            )
-                        )
-                    }
+                    viewModel.addOrMergeCustomItemToCart(
+                        product = resolvedProduct,
+                        hsn = hsn,
+                        qty = qty,
+                        rate = rate,
+                        discount = disc,
+                        gstRate = gst
+                    )
                     showCustomItemDialog = false
                     prefillCustomItemName = ""
                 }
@@ -902,6 +974,7 @@ fun CreateInvoiceScreen(
 @Composable
 private fun BillDraftItemRow(
     item: BillDraftItem,
+    isGstBill: Boolean,
     onUpdate: (BillDraftItem) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -925,12 +998,15 @@ private fun BillDraftItemRow(
                 Text(item.productName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SaiPrimaryBlue)
                 val meta = buildList {
                     if (item.hsnCode.isNotBlank()) add("HSN: ${item.hsnCode}")
-                    add("GST ${item.gstRate.toInt()}%")
+                    if (isGstBill) add("GST ${item.gstRate.toInt()}%")
                 }.joinToString(" • ")
-                Text(meta, fontSize = 11.sp, color = Color.Gray)
+                if (meta.isNotBlank()) {
+                    Text(meta, fontSize = 11.sp, color = Color.Gray)
+                }
             }
+            val displayLineTotal = if (isGstBill) item.lineTotal() else item.taxableAmount
             Text(
-                text = "₹${String.format(Locale.US, "%.2f", item.lineTotal())}",
+                text = "₹${String.format(Locale.US, "%.2f", displayLineTotal)}",
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 color = SaiPrimaryBlue

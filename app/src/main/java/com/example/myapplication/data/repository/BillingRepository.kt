@@ -103,7 +103,11 @@ class BillingRepository(
     // --- Settings ---
     fun getSettings(): Flow<CompanySettings?> = settingsDao.getSettings()
     suspend fun getSettingsSync(): CompanySettings? = settingsDao.getSettingsSync()
-    suspend fun updateSettings(settings: CompanySettings) = settingsDao.insertOrUpdate(settings)
+    suspend fun updateSettings(settings: CompanySettings) {
+        val normalized = settings.copy(id = 1L)
+        settingsDao.insertOrUpdate(normalized)
+        cloudScope.launch { neonSyncManager?.pushCompanySettings(normalized) }
+    }
 
     // --- Printers ---
     fun getAllPrinters(): Flow<List<PrinterConfig>> = printerDao.getAllPrinters()
@@ -155,6 +159,7 @@ class BillingRepository(
     }
 
     suspend fun updateProduct(product: Product) = withContext(Dispatchers.IO) {
+        val previous = productDao.getProductByIdSync(product.id)
         val cleaned = product.copy(
             name = TextAutoCorrector.correctProductName(product.name).ifBlank { product.name.trim() },
             category = TextAutoCorrector.correctGeneralText(product.category, titleCase = true).ifBlank { "General" },
@@ -162,7 +167,12 @@ class BillingRepository(
             hsn = product.hsn.trim()
         )
         productDao.update(cleaned)
-        cloudScope.launch { neonSyncManager?.pushProductAndStock(cleaned) }
+        cloudScope.launch {
+            if (previous != null && !previous.name.trim().equals(cleaned.name.trim(), ignoreCase = true)) {
+                neonSyncManager?.deleteProductAndStock(previous.name)
+            }
+            neonSyncManager?.pushProductAndStock(cleaned)
+        }
     }
 
     suspend fun deleteProduct(product: Product) = withContext(Dispatchers.IO) {
@@ -258,6 +268,7 @@ class BillingRepository(
     }
 
     suspend fun updateCustomer(customer: Customer) = withContext(Dispatchers.IO) {
+        val previous = customerDao.getCustomerByIdSync(customer.id)
         val cleaned = customer.copy(
             name = TextAutoCorrector.correctNameOrAddress(customer.name).ifBlank { customer.name.trim() },
             mobile = customer.mobile.trim(),
@@ -265,7 +276,18 @@ class BillingRepository(
             gstin = customer.gstin.trim().uppercase(Locale.US)
         )
         customerDao.update(cleaned)
-        cloudScope.launch { neonSyncManager?.pushCustomer(cleaned) }
+        cloudScope.launch {
+            if (previous != null) {
+                val oldDigits = previous.mobile.filter { it.isDigit() }
+                val newDigits = cleaned.mobile.filter { it.isDigit() }
+                val oldKey = oldDigits.ifBlank { "name:${previous.name.trim().lowercase(Locale.US)}" }
+                val newKey = newDigits.ifBlank { "name:${cleaned.name.trim().lowercase(Locale.US)}" }
+                if (oldKey != newKey) {
+                    neonSyncManager?.deleteCustomer(previous)
+                }
+            }
+            neonSyncManager?.pushCustomer(cleaned)
+        }
     }
 
     suspend fun deleteCustomer(customer: Customer) = withContext(Dispatchers.IO) {
@@ -347,6 +369,7 @@ class BillingRepository(
     }
 
     suspend fun updateSupplier(supplier: Supplier) = withContext(Dispatchers.IO) {
+        val previous = supplierDao.getSupplierByIdSync(supplier.id)
         val cleaned = supplier.copy(
             name = TextAutoCorrector.correctNameOrAddress(supplier.name).ifBlank { supplier.name.trim() },
             mobile = supplier.mobile.trim(),
@@ -354,7 +377,12 @@ class BillingRepository(
             gstin = supplier.gstin.trim().uppercase(Locale.US)
         )
         supplierDao.update(cleaned)
-        cloudScope.launch { neonSyncManager?.pushSupplier(cleaned) }
+        cloudScope.launch {
+            if (previous != null && !previous.name.trim().equals(cleaned.name.trim(), ignoreCase = true)) {
+                neonSyncManager?.deleteSupplier(previous.name)
+            }
+            neonSyncManager?.pushSupplier(cleaned)
+        }
     }
 
     suspend fun deleteSupplier(supplier: Supplier) = withContext(Dispatchers.IO) {
@@ -489,6 +517,43 @@ class BillingRepository(
         }
         cloudScope.launch {
             neonSyncManager?.pushInvoiceCancelled(invoiceWithItems.invoice, restoredProducts)
+        }
+    }
+
+    suspend fun deleteInvoice(invoiceId: Long) = withContext(Dispatchers.IO) {
+        val invoiceWithItems = invoiceDao.getInvoiceWithItemsSync(invoiceId) ?: return@withContext
+        val restoredProducts = mutableListOf<Product>()
+
+        // Restore product stock and customer balance only if the bill was not already cancelled
+        if (!invoiceWithItems.invoice.isCancelled) {
+            invoiceWithItems.items.forEach { item ->
+                val resolvedProductId = item.productId
+                    ?: productDao.getProductByNameSync(item.productName)?.id
+                resolvedProductId?.let { pid ->
+                    productDao.updateStock(pid, item.quantity)
+                    stockAdjustmentDao.insert(
+                        StockAdjustment(
+                            productId = pid,
+                            date = System.currentTimeMillis(),
+                            type = StockAdjustmentType.ADD,
+                            quantity = item.quantity,
+                            reason = "Invoice #${invoiceWithItems.invoice.invoiceNumber} Deleted"
+                        )
+                    )
+                    productDao.getProductByIdSync(pid)?.let { restoredProducts += it }
+                }
+            }
+            val unpaidAmount = invoiceWithItems.invoice.grandTotal - invoiceWithItems.invoice.amountPaid
+            if (invoiceWithItems.invoice.customerId != null && unpaidAmount != 0.0) {
+                customerDao.updateOutstanding(invoiceWithItems.invoice.customerId, -unpaidAmount)
+            }
+        }
+
+        invoiceItemDao.deleteItemsForInvoice(invoiceId)
+        invoiceDao.deleteInvoice(invoiceWithItems.invoice)
+
+        cloudScope.launch {
+            neonSyncManager?.deleteInvoice(invoiceWithItems.invoice, restoredProducts)
         }
     }
 
